@@ -1,11 +1,11 @@
 export default class DocumentSheet {
-    constructor() { }
+  constructor() {}
 
-    async getData(options = {}) {
-        return options;
-    }
+  async getData(options = {}) {
+    return options;
+  }
 
-    async _onChangeInput(event) {
-        return;
-    }
+  async _onChangeInput(event) {
+    return;
+  }
 }

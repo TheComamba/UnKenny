@@ -1,5 +1,5 @@
 const CONFIG = {
-    ChatMessage : {}
+  ChatMessage: {},
 };
 
 export default CONFIG;

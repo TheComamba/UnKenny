@@ -3,9 +3,9 @@ name: Node.js CI
 on:
   push:
     branches:
-      - '**'
+      - "**"
   pull_request:
-    branches: [ main ]
+    branches: [main]
 
 jobs:
   build:
@@ -17,50 +17,50 @@ jobs:
     runs-on: ${{ matrix.os }}
 
     steps:
-    - uses: actions/checkout@v4
-      with:
-        submodules: true
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
 
-    - name: Use Node.js ${{ matrix.node-version }}
-      uses: actions/setup-node@v4
-      with:
-        node-version: ${{ matrix.node-version }}
+      - name: Use Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
 
-    - run: npm ci
-    
-    - name: Run tests on Linux
-      if: matrix.os == 'ubuntu-latest'
-      env:
-        OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-        GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
-      run: |
-        if [ "${{ github.event_name }}" = "pull_request" ]; then
-          ./scripts/test.sh --all
-        else
-          ./scripts/test.sh
-        fi
-    
-    - name: Run tests on MacOS
-      if: matrix.os == 'macos-latest'
-      env:
-        OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-        GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
-      run: |
-        if [ "${{ github.event_name }}" = "pull_request" ]; then
-          ./scripts/test.sh --remote
-        else
-          ./scripts/test.sh
-        fi
+      - run: npm ci
 
-    - name: Run tests on Windows
-      if: matrix.os == 'windows-latest'
-      env:
-        OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-        GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
-      run: |
-        if ("${{ github.event_name }}" -eq "pull_request") { 
-          .\scripts\test.ps1 --remote 
-        } else { 
-          .\scripts\test.ps1 
-        }
-      shell: pwsh
+      - name: Run tests on Linux
+        if: matrix.os == 'ubuntu-latest'
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            ./scripts/test.sh --all
+          else
+            ./scripts/test.sh
+          fi
+
+      - name: Run tests on MacOS
+        if: matrix.os == 'macos-latest'
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            ./scripts/test.sh --remote
+          else
+            ./scripts/test.sh
+          fi
+
+      - name: Run tests on Windows
+        if: matrix.os == 'windows-latest'
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+        run: |
+          if ("${{ github.event_name }}" -eq "pull_request") { 
+            .\scripts\test.ps1 --remote 
+          } else { 
+            .\scripts\test.ps1 
+          }
+        shell: pwsh

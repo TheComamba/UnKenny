@@ -6,7 +6,9 @@ function getNameOfActor(id) {
       return actor.name;
     }
   }
-  ui.notifications.error(game.i18n.format("unkenny.chatMessage.actorIdNotFound", { id: id }));
+  ui.notifications.error(
+    game.i18n.format("unkenny.chatMessage.actorIdNotFound", { id: id }),
+  );
 }
 
 function adjustHtml(message, html) {
@@ -33,7 +35,7 @@ function adjustHtml(message, html) {
       </p>
     `;
 
-  let messageContent = html.find('.message-content')
+  let messageContent = html.find(".message-content");
   if (messageContent) {
     messageContent.prepend(unkennyMarker);
   }

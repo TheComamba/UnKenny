@@ -1,129 +1,146 @@
 import { findAdressedActor } from "./chat-message-request.js";
-import { processUnKennyResponse, triggerResponse } from "./chat-message-response.js";
+import {
+  processUnKennyResponse,
+  triggerResponse,
+} from "./chat-message-response.js";
 
 const CONVERSATION_FLAG = "conversationWith";
 
 async function collectPreviousMessages(actor) {
-    const messages = await Promise.all(game.messages.contents.map(async (m) => {
-        const flag = await m.getFlag('unkenny', CONVERSATION_FLAG);
-        return flag === actor.id ? m : null;
-    }));
+  const messages = await Promise.all(
+    game.messages.contents.map(async (m) => {
+      const flag = await m.getFlag("unkenny", CONVERSATION_FLAG);
+      return flag === actor.id ? m : null;
+    }),
+  );
 
-    return messages.filter(m => m !== null);
+  return messages.filter((m) => m !== null);
 }
 
 function sortMessages(messages) {
-    return messages.sort((a, b) => a.timestamp - b.timestamp);
+  return messages.sort((a, b) => a.timestamp - b.timestamp);
 }
 
-async function messagesOrganisedForTemplate(actor, previousMessages, newMessageContent) {
-    const preamble = await actor.getFlag('unkenny', 'preamble');
-    if (!preamble) {
-        const errorMessage = game.i18n.format('unkenny.chatMessage.noPreamble', { name: actor.name });
-        ui.notifications.error(errorMessage);
-        return [];
-    }
+async function messagesOrganisedForTemplate(
+  actor,
+  previousMessages,
+  newMessageContent,
+) {
+  const preamble = await actor.getFlag("unkenny", "preamble");
+  if (!preamble) {
+    const errorMessage = game.i18n.format("unkenny.chatMessage.noPreamble", {
+      name: actor.name,
+    });
+    ui.notifications.error(errorMessage);
+    return [];
+  }
 
-    let messages = [];
+  let messages = [];
+  messages.push({
+    role: "system",
+    content: preamble,
+  });
+  previousMessages.forEach((message) => {
+    let role = "user";
+    const speaker = message._source.speaker;
+    if (speaker && speaker.actor === actor.id) {
+      role = "assistant";
+    }
     messages.push({
-        role: 'system',
-        content: preamble
+      role: role,
+      content: message.content,
     });
-    previousMessages.forEach((message) => {
-        let role = 'user';
-        const speaker = message._source.speaker;
-        if (speaker && speaker.actor === actor.id) {
-            role = 'assistant';
-        }
-        messages.push({
-            role: role,
-            content: message.content
-        });
-    });
-    messages.push({
-        role: 'user',
-        content: newMessageContent
-    });
-    return messages;
+  });
+  messages.push({
+    role: "user",
+    content: newMessageContent,
+  });
+  return messages;
 }
 
 async function collectChatMessages(actor, newMessageContent) {
-    const previousMessages = await collectPreviousMessages(actor);
-    sortMessages(previousMessages);
-    const messages = await messagesOrganisedForTemplate(actor, previousMessages, newMessageContent);
-    return messages;
+  const previousMessages = await collectPreviousMessages(actor);
+  sortMessages(previousMessages);
+  const messages = await messagesOrganisedForTemplate(
+    actor,
+    previousMessages,
+    newMessageContent,
+  );
+  return messages;
 }
 
 function smuggleConversationWithFlagIntoSource(source, actorId) {
-    if (!source['flags']) {
-        source.flags = {};
-    }
-    if (!source.flags['unkenny']) {
-        source.flags['unkenny'] = {};
-    }
-    source.flags['unkenny'][CONVERSATION_FLAG] = actorId;
+  if (!source["flags"]) {
+    source.flags = {};
+  }
+  if (!source.flags["unkenny"]) {
+    source.flags["unkenny"] = {};
+  }
+  source.flags["unkenny"][CONVERSATION_FLAG] = actorId;
 }
 
 function getConversationWithFlagSync(message) {
-    return message?.flags?.unkenny ? message.flags.unkenny[CONVERSATION_FLAG] : undefined;
+  return message?.flags?.unkenny
+    ? message.flags.unkenny[CONVERSATION_FLAG]
+    : undefined;
 }
 
 async function removeMessageFromUnKennyConversation(message) {
-    await message.unsetFlag('unkenny', CONVERSATION_FLAG);
+  await message.unsetFlag("unkenny", CONVERSATION_FLAG);
 }
 
 function removeAllMessagesFromUnKennyConversation(messages) {
-    messages.forEach((message) => {
-        removeMessageFromUnKennyConversation(message);
-    });
+  messages.forEach((message) => {
+    removeMessageFromUnKennyConversation(message);
+  });
 }
 
 function classContainsUnKennyChatMessage(chatMessageClass) {
-    let currentClass = chatMessageClass;
-    while (currentClass) {
-        if (currentClass.name === 'UnKennyChatMessage') {
-            return true;
-        }
-        currentClass = Object.getPrototypeOf(currentClass);
+  let currentClass = chatMessageClass;
+  while (currentClass) {
+    if (currentClass.name === "UnKennyChatMessage") {
+      return true;
     }
-    return false;
+    currentClass = Object.getPrototypeOf(currentClass);
+  }
+  return false;
 }
 
 function overwriteChatMessage() {
-    const currentChatMessage = CONFIG.ChatMessage.documentClass;
-    if (classContainsUnKennyChatMessage(currentChatMessage)) {
-        return;
+  const currentChatMessage = CONFIG.ChatMessage.documentClass;
+  if (classContainsUnKennyChatMessage(currentChatMessage)) {
+    return;
+  }
+  class UnKennyChatMessage extends currentChatMessage {
+    /** @override */
+    _initialize(options = {}) {
+      processUnKennyResponse(this);
+      super._initialize(options);
     }
-    class UnKennyChatMessage extends currentChatMessage {
-        /** @override */
-        _initialize(options = {}) {
-            processUnKennyResponse(this);
-            super._initialize(options);
-        }
 
-        /** @override */
-        async _preCreate(data, options, user) {
-            let actor = await findAdressedActor(data.content);
-            if (actor) {
-                smuggleConversationWithFlagIntoSource(this._source, actor.id);
-                triggerResponse(actor, this._source.content);
-            }
-            await super._preCreate(data, options, user);
-        }
+    /** @override */
+    async _preCreate(data, options, user) {
+      let actor = await findAdressedActor(data.content);
+      if (actor) {
+        smuggleConversationWithFlagIntoSource(this._source, actor.id);
+        triggerResponse(actor, this._source.content);
+      }
+      await super._preCreate(data, options, user);
     }
-    CONFIG.ChatMessage.documentClass = UnKennyChatMessage;
+  }
+  CONFIG.ChatMessage.documentClass = UnKennyChatMessage;
 }
 
 export {
-    CONVERSATION_FLAG,
-    classContainsUnKennyChatMessage,
-    collectChatMessages,
-    collectPreviousMessages,
-    getConversationWithFlagSync,
-    messagesOrganisedForTemplate,
-    overwriteChatMessage,
-    removeAllMessagesFromUnKennyConversation,
-    removeMessageFromUnKennyConversation,
-    smuggleConversationWithFlagIntoSource,
-    sortMessages
+  CONVERSATION_FLAG,
+  classContainsUnKennyChatMessage,
+  collectChatMessages,
+  collectPreviousMessages,
+  getConversationWithFlagSync,
+  messagesOrganisedForTemplate,
+  overwriteChatMessage,
+  removeAllMessagesFromUnKennyConversation,
+  removeMessageFromUnKennyConversation,
+  smuggleConversationWithFlagIntoSource,
+  sortMessages,
 };

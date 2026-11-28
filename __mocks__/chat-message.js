@@ -1,17 +1,23 @@
-import $ from 'jquery';
-import BaseChatMessage from './base-chat-message.js';
-import game from './game.js';
-import Hooks from './hooks.js';
-import { generateRandomId } from './utils.js';
-import { JSDOM } from 'jsdom';
+import $ from "jquery";
+import BaseChatMessage from "./base-chat-message.js";
+import game from "./game.js";
+import Hooks from "./hooks.js";
+import { generateRandomId } from "./utils.js";
+import { JSDOM } from "jsdom";
 
 export default class ChatMessage extends BaseChatMessage {
   static async create(chatData) {
-    const options = { "temporary": false, "renderSheet": false, "render": true }
+    const options = { temporary: false, renderSheet: false, render: true };
     const originator = game.user.id;
     let classRef = this.implementation;
     let newMessage = new classRef(chatData);
-    Hooks.call("preCreateChatMessage", newMessage, chatData, options, originator);
+    Hooks.call(
+      "preCreateChatMessage",
+      newMessage,
+      chatData,
+      options,
+      originator,
+    );
     await newMessage._preCreate(chatData, options, originator);
     Hooks.call("createChatMessage", newMessage, options, originator);
     newMessage.id = generateRandomId();
@@ -29,7 +35,7 @@ export default class ChatMessage extends BaseChatMessage {
   static getSpeaker() {
     return {
       actor: null,
-      alias: game.user.name
+      alias: game.user.name,
     };
   }
 
