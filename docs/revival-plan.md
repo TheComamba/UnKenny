@@ -12,7 +12,7 @@ Decisions already taken:
 | Node version | Pinned by `foundry_scripts`: `setup.sh`/`update.sh` write the exact minimum Node version of the local Foundry installation (`FOUNDRY_LOCAL_INSTALLATION_PATH` in `.env`) into `.nvmrc` and refuse an npm older than 11.10.0. |
 | LLM client | **Drop the `openai` SDK.** Call the HTTP APIs with plain `fetch`. |
 | Who calls the LLM | **The active GM's client** (`game.users.activeGM`) generates and posts every reply. |
-| Providers | **OpenAI and Anthropic**, plus the existing generic "custom model + base URL" (any OpenAI-compatible endpoint). Gemini leaves the curated list; it can still be used as a custom model through Google's OpenAI-compatible URL. |
+| Providers | **OpenAI, Anthropic and Google Gemini**, plus the existing generic "custom model + base URL" (any OpenAI-compatible endpoint). Gemini is called through Google's OpenAI-compatible endpoint, so it shares the OpenAI adapter and needs no adapter of its own. |
 | Ollama | **Removed completely**: `scripts/local_model.sh`, the "local" test mode, `RUN_LOCAL_TESTS`, the `llama3.2` test model, the VS Code launch configurations and every documentation mention. |
 | Foundry versions | **Exactly v14**: `"minimum": "14"`, `"verified": "14"`, `"maximum": "14"`. |
 | `/talk` | The `talk` prefix belongs to the third-party module **Talking Actors** (`acd-talking-actors`, https://github.com/acd-jake/acd-talking-actors), not to Foundry core. It is kept as an option and documented as an optional integration with that module. |
@@ -174,11 +174,12 @@ one green job (format, test), and `package-lock.json` is the only lockfile.
    - `"test:live": "node --test test/live/*.test.mjs"`: real providers; reads `.env` with
      `process.loadEnvFile()` and skips each provider that has no key.
 6. Live checks that cost nothing: `test/live/models-exist.test.mjs` calls `GET /v1/models`
-   for OpenAI and Anthropic and asserts that every curated model ID still exists. This
+   for OpenAI, Anthropic and Gemini (`GET /v1beta/openai/models`) and asserts that every
+   curated model ID still exists. This
    catches deprecations before users do. A tiny one-message generation per model is a
    second, opt-in check.
 7. `.github/workflows/live.yml`: `workflow_dispatch` plus a weekly `schedule`, using the
-   repository secrets `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`. It is **never** a required
+   repository secrets `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` and `GEMINI_API_KEY`. It is **never** a required
    PR check.
 8. Remove mocha, chai, sinon, c8, cross-env, dotenv, i18next and i18next-fs-backend, then
    `__mocks__/` and `mocha.setup.js`. Remove `isTestEnvironment()` and the "mocks" grep.
@@ -197,9 +198,13 @@ level.
 1. **Spike first (30 min, by hand from a browser console in a running Foundry):**
    - Can `fetch("https://api.anthropic.com/v1/messages")` be called from the browser with
      the header `anthropic-dangerous-direct-browser-access: true`? (CORS)
-   - The same for OpenAI `/v1/chat/completions`.
+   - The same for OpenAI `/v1/chat/completions` and for Gemini
+     `https://generativelanguage.googleapis.com/v1beta/openai/chat/completions` (2.x
+     already called Gemini from the browser through the SDK, so this is expected to work).
 2. `src/scripts/providers/openai-chat.js`: `POST {baseUrl}/chat/completions`. Used for
-   OpenAI and for custom OpenAI-compatible endpoints.
+   OpenAI, for Gemini (fixed base URL
+   `https://generativelanguage.googleapis.com/v1beta/openai/`, key as `Bearer` token) and
+   for custom OpenAI-compatible endpoints.
 3. `src/scripts/providers/anthropic-messages.js`: `POST https://api.anthropic.com/v1/messages`
    with headers `x-api-key`, `anthropic-version: 2026-10-21` and
    `anthropic-dangerous-direct-browser-access: true`.
@@ -225,8 +230,11 @@ level.
      `max_tokens`, send no `temperature`/`frequency_penalty`, and set the lowest
      `reasoning_effort` the model accepts, so the token budget goes to the reply.
      Identify the exact IDs at implementation time; they were not checked for this plan.
-   - Gemini: removed from the curated list. The README shows how to use it as a custom
-     model with base URL `https://generativelanguage.googleapis.com/v1beta/openai/`.
+   - **Gemini**: the current cheap Flash/Flash-Lite models plus one Pro model, replacing
+     2.x's `gemini-2.5-flash-lite`. Thinking models spend the token budget on reasoning
+     too, so set the lowest `reasoning_effort` the model accepts through the
+     OpenAI-compatible endpoint, and check which of `temperature`/`frequency_penalty` it
+     still accepts. Identify the exact IDs at implementation time.
 6. Shared request code in `llm.js`: `AbortSignal.timeout(60_000)`, one error format
    (provider, HTTP status, provider error message), escaping of the reply text (finding M),
    and no retries beyond one on 429/5xx.
@@ -320,8 +328,9 @@ level.
 ## Phase 6: settings, secrets and migration (one session)
 
 1. Settings:
-   - Remove `apiKey` and add `openaiApiKey` and `anthropicApiKey`; with two providers, one
-     key does not fit.
+   - Remove `apiKey` and add `openaiApiKey`, `anthropicApiKey` and `geminiApiKey`; with
+     three providers, one key does not fit. (Custom endpoints keep using a separate
+     `customApiKey`, or none.)
    - Keep `baseUrl` and `customModel` (with `requiresReload`, finding J).
    - Remove `minNewTokens` (finding K).
    - Replace `prefix` with `replyMode` (finding D), including `talk` (Talking Actors).
@@ -338,7 +347,7 @@ level.
 3. One-time migration on `ready`, GM only, versioned through a hidden `schemaVersion` world
    setting:
    - Map removed model IDs (the 2.x `gpt-4.1-*`, `gpt-4o` and `gemini-2.5-flash-lite`) to
-     their successor or to "unset", in the world setting and in every actor's flags.
+     their successor on the same provider (so the copied key below still fits) or to "unset", in the world setting and in every actor's flags.
    - Map `prefix` to `replyMode` (`whisper` → whisper to requester; `talk` → `talk`;
      `none` → default).
    - Remove the `minNewTokens` flags.
@@ -364,8 +373,7 @@ level.
    module.json, package.json and the release notes agree.
 4. `release_notes/3.0.0.md`. **BREAKING** items:
    - Foundry v14 only.
-   - Gemini and the 2.x models are removed (automatic migration; Gemini still works as a
-     custom model).
+   - The 2.x model IDs are replaced by current ones (automatic migration).
    - API keys are now per provider (and per GM device, if the client scope is chosen).
    - A GM must be online for NPCs to answer.
    - `minNewTokens` is removed; the prefix becomes the reply mode.
@@ -381,7 +389,7 @@ level.
      warning).
    - The context menu, clearing conversations, and the sheet.
    - A 2.x world upgraded to 3.0.0.
-   - One real call each to Anthropic and OpenAI.
+   - One real call each to Anthropic, OpenAI and Gemini.
 7. `foundry_scripts/release.sh`, then `--release`.
 
 ---
