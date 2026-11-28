@@ -106,8 +106,8 @@ version check, the pins for Foundry-shipped packages, and `format.sh` / `lint.sh
    / `.prettierrc.json` files. Commit `.nvmrc` and `eslint.config.mjs`; delete
    `pnpm-lock.yaml`; run `foundry_scripts/update.sh` once so `package-lock.json` is
    regenerated and `handlebars`/`jquery` are pinned to Foundry's versions.
-2. Run `foundry_scripts/format.sh` and `foundry_scripts/lint.sh --fix` once, as a separate
-   commit, and fix what remains by hand.
+2. Run `foundry_scripts/format.sh` once, as a separate commit. Linting waits until Phase 7:
+   Phases 3 to 6 rewrite most of the code, so fixing lints now would be wasted work.
 3. `package.json`:
    - `"private": true`, and fill in `"author"`.
    - `"engines": {"node": ">=24.22.1 <25"}`.
@@ -118,13 +118,14 @@ version check, the pins for Foundry-shipped packages, and `format.sh` / `lint.sh
      Phase 3, `jquery` in Phase 5). `update.sh` keeps the pins in whichever field they are.
 4. `.github/workflows/test.yml`: a single job on `ubuntu-latest` using
    `actions/setup-node` with `node-version-file: .nvmrc` and `cache: npm`, then `npm ci`,
-   `foundry_scripts/format.sh --check`, `foundry_scripts/lint.sh` and `npm test`. Drop the
+   `foundry_scripts/format.sh --check` and `npm test` (`foundry_scripts/lint.sh` is added in
+   Phase 7). Drop the
    Windows/macOS/Node matrix and the remote/local branches; they come back as a separate,
    opt-in workflow in Phase 2. Bump `actions/checkout` and `actions/setup-node` to their
    current major versions. Delete `test_setup_script.yml` from UnKenny (see Phase 0).
 5. `.github/dependabot.yml`:
    - Add a `github-actions` ecosystem.
-   - Add `cooldown: {default-days: 3}` to both ecosystems.
+   - Add `cooldown: {default-days: 1}` to both ecosystems.
    - Fix the group: `patterns` matches package names, so the current
      `patterns: ["minor", "patch"]` groups nothing. Use
      `patterns: ["*"]` + `update-types: ["minor", "patch"]`.
@@ -134,7 +135,6 @@ version check, the pins for Foundry-shipped packages, and `format.sh` / `lint.sh
    `--live`. Update `CONTRIBUTING.md`, and add a "Development" section to the README
    (`nvm install && npm ci && npm test`) like AssetAuditor's.
 7. Remove Ollama completely:
-   - Delete `scripts/local_model.sh`.
    - Remove the `--local`/`-l`/`--all` handling and `RUN_LOCAL_TESTS` from `scripts/test.sh`.
    - Delete the "Run local model tests" configuration in `.vscode/launch.json`, and the
      local part of "Run all tests".
@@ -143,13 +143,9 @@ version check, the pins for Foundry-shipped packages, and `format.sh` / `lint.sh
      `getAvailableModels`.
    - Run `git grep -i -E "ollama|llama|11434|RUN_LOCAL|local_model"` to confirm nothing is
      left.
-8. Add `CLAUDE.md`: the setup/update/format/lint/test commands, "only Foundry v14", the v14
-   source location (`~/foundryvtt_v14/resources/app/client`, also the
-   `FOUNDRY_LOCAL_INSTALLATION_PATH`), and the rule that the whole word the "missing markers"
-   CI check greps for must not appear in project files.
 
 **Done when** a fresh clone runs `nvm install && npm ci && npm test` with no warnings, CI is
-one green job (format, lint, test), and `package-lock.json` is the only lockfile.
+one green job (format, test), and `package-lock.json` is the only lockfile.
 
 ## Phase 2: test harness in AssetAuditor style (one or two sessions)
 
@@ -354,16 +350,19 @@ level.
 
 ## Phase 7: release 3.0.0 (one session)
 
-1. `module.json`:
+1. Lint, now that the code has settled: run `foundry_scripts/lint.sh --fix` as a separate
+   commit, fix what remains by hand, and add `foundry_scripts/lint.sh` to the CI job in
+   `.github/workflows/test.yml`.
+2. `module.json`:
    - `"version": "3.0.0"`.
    - `"compatibility": {"minimum": "14", "verified": "14", "maximum": "14"}`. This is
      decided: Foundry refuses to enable 3.0.0 on v13 or v15. Raising `maximum` is an
      explicit step when Foundry v15 support is added.
    - Update the manifest, download and readme URLs to `v3.0.0`.
    - Add `"styles"`.
-2. `package.json` `"version": "3.0.0"`. `check_version_consistency.sh` enforces that
+3. `package.json` `"version": "3.0.0"`. `check_version_consistency.sh` enforces that
    module.json, package.json and the release notes agree.
-3. `release_notes/3.0.0.md`. **BREAKING** items:
+4. `release_notes/3.0.0.md`. **BREAKING** items:
    - Foundry v14 only.
    - Gemini and the 2.x models are removed (automatic migration; Gemini still works as a
      custom model).
@@ -373,17 +372,17 @@ level.
    - `talk` is documented as requiring the Talking Actors module.
 
    New items: Anthropic Claude support; no external CDN anymore.
-4. Run `check_localizations_consistency.sh` (new keys in `en.json` and `de.json`), update
+5. Run `check_localizations_consistency.sh` (new keys in `en.json` and `de.json`), update
    the README screenshots (the sheet changes visually), and update the model list section
    of the README.
-5. Manual smoke test in Foundry v14:
+6. Manual smoke test in Foundry v14:
    - Player and GM, each reply mode.
    - `talk` once with Talking Actors active and once with it inactive (fallback plus
      warning).
    - The context menu, clearing conversations, and the sheet.
    - A 2.x world upgraded to 3.0.0.
    - One real call each to Anthropic and OpenAI.
-6. `foundry_scripts/release.sh`, then `--release`.
+7. `foundry_scripts/release.sh`, then `--release`.
 
 ---
 
