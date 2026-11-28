@@ -24,10 +24,6 @@ do
     esac
 done
 
-if [[ "$RUN_LOCAL_TESTS" == "true" ]]; then
-    ./scripts/local_model.sh start
-fi
-
 echo "Running tests..."
 npm run test:coverage
 

@@ -23,10 +23,6 @@ if ($remote) {
     $env:RUN_REMOTE_TESTS = $true
 }
 
-if ($env:RUN_LOCAL_TESTS -eq $true) {
-    Start-Process -FilePath "bash" -ArgumentList "./scripts/local_model.sh start" -NoNewWindow -Wait
-}
-
 Write-Host "Running tests..."
 npm run test:coverage
 
