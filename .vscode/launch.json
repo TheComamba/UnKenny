@@ -6,20 +6,15 @@
       "request": "launch",
       "name": "Run tests",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run-script", "test", "--timeout=2000"],
+      "runtimeArgs": ["run-script", "test"],
       "skipFiles": ["<node_internals>/**"]
     },
     {
       "type": "node",
       "request": "launch",
-      "name": "Run remote model tests",
+      "name": "Run live provider checks",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run-script", "test"],
-      "env": {
-        "RUN_REMOTE_TESTS": "true",
-        "OPENAI_API_KEY": "${env:OPENAI_API_KEY}",
-        "GOOGLE_API_KEY": "${env:GOOGLE_API_KEY}"
-      },
+      "runtimeArgs": ["run-script", "test:live"],
       "skipFiles": ["<node_internals>/**"]
     }
   ]

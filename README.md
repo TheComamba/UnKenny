@@ -81,7 +81,7 @@ Bug reports, feature requests and pull requests are all welcome.
 
 If you want to add a new language, add a file called `src/lang/<new-lang>.json`, where `<new-lang>` is the corresponding [two-letter ISO 639-1 language code](https://en.wikipedia.org/wiki/List_of_ISO_639-1_codes). In `src/module.json`, add a new entry in the `"languages"` array. Running `foundry_scripts/check_localizations_consistency.sh` will list all keys that are not translated into your language. It will also discover some typos.
 
-If you develop a feature or fix a bug, please make sure that the behaviour is covered by tests. It may be necessary to expand the FoundryVTT mock contained in the `__mocks__` folder. Without thorough test coverage this module quickly becomes unmaintainable.
+If you develop a feature or fix a bug, please make sure that the behaviour is covered by tests. It may be necessary to expand the imitation of the Foundry client in `test/helpers/foundry.mjs`. Without thorough test coverage this module quickly becomes unmaintainable.
 
 ## Development
 
@@ -93,7 +93,9 @@ npm ci
 npm test
 ```
 
-`scripts/test.sh --live` additionally runs the tests that call the real model providers. They need API keys in a `.env` file in the repository root (`OPENAI_API_KEY`, `GOOGLE_API_KEY`) and cost money.
+`npm test` is offline and needs no API key: the tests talk to a local fake of the provider APIs (`test/helpers/llm-server.mjs`). `npm run test:live` (or `scripts/test.sh --live`) checks the real providers: it asserts that every curated model ID still exists, which costs nothing, and skips each provider without an API key. The keys are read from the environment or from a `.env` file in the repository root (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`). With `LIVE_GENERATION=true` it also asks every curated model for one short reply, which costs a little money. The same checks run weekly on GitHub (`.github/workflows/live.yml`).
+
+`scripts/check-foundry-api.sh <foundry installation>` checks that the hooks and APIs UnKenny uses still exist in a local Foundry installation. Run it when Foundry updates.
 
 `foundry_scripts/setup.sh` sets up a fresh machine (nvm, Node.js, formatter and linter). `foundry_scripts/update.sh` updates the dependencies and pins the packages Foundry ships (Handlebars, jQuery) to Foundry's versions. Both read the path to a local Foundry installation from `FOUNDRY_LOCAL_INSTALLATION_PATH` in `.env`, e.g. `FOUNDRY_LOCAL_INSTALLATION_PATH=~/foundryvtt_v14`. Format the code with `foundry_scripts/format.sh` before committing; CI checks it.
 

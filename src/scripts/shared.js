@@ -12,13 +12,6 @@ async function isUnKenny(actor) {
   return !!alias;
 }
 
-function isTestEnvironment() {
-  if (typeof process === "undefined") {
-    return false;
-  }
-  return process.env.NODE_ENV === "test";
-}
-
 async function loadExternalModule(name) {
   if (loadedModules[name]) {
     return loadedModules[name];
@@ -33,25 +26,12 @@ async function loadExternalModule(name) {
     );
     return loadedModules[name];
   } catch (error) {
-    if (isTestEnvironment()) {
-      try {
-        return await import(name);
-      } catch (localError) {
-        const errorMessage = game.i18n.format(
-          "unkenny.shared.moduleLoadFailed",
-          { name: name, error: error },
-        );
-        console.error(errorMessage);
-        return;
-      }
-    } else {
-      const errorMessage = game.i18n.format("unkenny.shared.moduleLoadFailed", {
-        name: name,
-        error: error,
-      });
-      ui.notifications.error(errorMessage);
-      return;
-    }
+    const errorMessage = game.i18n.format("unkenny.shared.moduleLoadFailed", {
+      name: name,
+      error: error,
+    });
+    ui.notifications.error(errorMessage);
+    return;
   }
 }
 
