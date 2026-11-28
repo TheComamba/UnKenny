@@ -18,44 +18,21 @@ function complainIfEnvVariableIsMissing(variableName) {
 
 function testIfModelsEnabled(name, fn) {
   const runsRemoteTests = process.env.RUN_REMOTE_TESTS === "true";
-  const runsLocalTests = process.env.RUN_LOCAL_TESTS === "true";
   if (runsRemoteTests) {
     complainIfEnvVariableIsMissing("OPENAI_API_KEY");
     complainIfEnvVariableIsMissing("GOOGLE_API_KEY");
-    return it(name, fn).timeout(oneMinute);
-  } else if (runsLocalTests) {
     return it(name, fn).timeout(oneMinute);
   } else {
     return it.skip(name, fn);
   }
 }
 
-function setupLocalModels() {
-  game.settings.set("unkenny", "customModel", "llama3.2");
-}
-
-function setBaseUrlIfLocal(model) {
-  let modelType = getModelType(model);
-  if (modelType === "custom") {
-    game.settings.set("unkenny", "baseUrl", "http://127.0.0.1:11434/v1");
-  }
-}
-
 function getAvailableModels() {
   const runsRemoteTests = process.env.RUN_REMOTE_TESTS === "true";
-  const runsLocalTests = process.env.RUN_LOCAL_TESTS === "true";
-  let models = [];
-  if (runsRemoteTests) {
-    const openaiModels = getModelsByType("openai");
-    const googleModels = getModelsByType("google");
-    models = [...models, ...openaiModels, ...googleModels];
+  if (!runsRemoteTests) {
+    return [];
   }
-  if (runsLocalTests) {
-    setupLocalModels();
-    const localModels = getModelsByType("custom");
-    models = [...models, ...localModels];
-  }
-  return models;
+  return [...getModelsByType("openai"), ...getModelsByType("google")];
 }
 
 function getApiKey(model) {
@@ -114,8 +91,6 @@ export {
   findFirstMessageConcerning,
   getApiKey,
   getAvailableModels,
-  setupLocalModels,
-  setBaseUrlIfLocal,
   testIfModelsEnabled,
   waitFor,
   waitForMessagesToBePosted,

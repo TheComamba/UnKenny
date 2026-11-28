@@ -2,8 +2,6 @@ import { expect } from "chai";
 import {
   expectNoNotifications,
   getApiKey,
-  setBaseUrlIfLocal,
-  setupLocalModels,
   testIfModelsEnabled,
 } from "./test-utils.js";
 import { messagesOrganisedForTemplate } from "../src/scripts/collecting-chat-messages.js";
@@ -14,7 +12,6 @@ import mockReset from "../__mocks__/main.js";
 describe("getResponseFromOpenAI", function () {
   beforeEach(() => {
     mockReset();
-    setupLocalModels();
   });
 
   const hostedModels = getAvailableModels();
@@ -25,7 +22,6 @@ describe("getResponseFromOpenAI", function () {
       async () => {
         const actor = new Actor("Bob");
         await actor.setFlag("unkenny", "preamble", "Your name is Bob.");
-        setBaseUrlIfLocal(model);
         const parameters = {
           model: model,
           apiKey: getApiKey(model),

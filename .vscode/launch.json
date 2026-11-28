@@ -21,31 +21,6 @@
         "GOOGLE_API_KEY": "${env:GOOGLE_API_KEY}"
       },
       "skipFiles": ["<node_internals>/**"]
-    },
-    {
-      "type": "node",
-      "request": "launch",
-      "name": "Run local model tests",
-      "runtimeExecutable": "npm",
-      "runtimeArgs": ["run-script", "test"],
-      "env": {
-        "RUN_LOCAL_TESTS": "true"
-      },
-      "skipFiles": ["<node_internals>/**"]
-    },
-    {
-      "type": "node",
-      "request": "launch",
-      "name": "Run all tests",
-      "runtimeExecutable": "npm",
-      "runtimeArgs": ["run-script", "test"],
-      "env": {
-        "RUN_REMOTE_TESTS": "true",
-        "RUN_LOCAL_TESTS": "true",
-        "OPENAI_API_KEY": "${env:OPENAI_API_KEY}",
-        "GOOGLE_API_KEY": "${env:GOOGLE_API_KEY}"
-      },
-      "skipFiles": ["<node_internals>/**"]
     }
   ]
 }

@@ -11,8 +11,6 @@ import {
   expectNoNotifications,
   findFirstMessageConcerning,
   getApiKey,
-  setBaseUrlIfLocal,
-  setupLocalModels,
   testIfModelsEnabled,
 } from "./test-utils.js";
 import { getAvailableModels } from "./test-utils.js";
@@ -62,7 +60,6 @@ describe("triggerResponse", function () {
     mockReset();
     setupHooks();
     Hooks.call("init");
-    setupLocalModels();
   });
 
   const hostedModels = getAvailableModels();
@@ -73,7 +70,6 @@ describe("triggerResponse", function () {
         " and trigger a chat message",
       async () => {
         game.settings.set("unkenny", "apiKey", getApiKey(model));
-        setBaseUrlIfLocal(model);
         await runTriggerResponse(model);
       },
     );
@@ -90,7 +86,6 @@ describe("triggerResponse", function () {
 async function runTriggerResponse(model) {
   const actor = new Actor("John Doe");
   game.settings.set("unkenny", "model", model);
-  setBaseUrlIfLocal(model);
   await actor.setFlag("unkenny", "alias", "jd");
   await actor.setFlag("unkenny", "preamble", "Your name is John Doe.");
   const request = "What is your name, @jd?";

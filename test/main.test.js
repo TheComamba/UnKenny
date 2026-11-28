@@ -2,8 +2,6 @@ import { expect } from "chai";
 import {
   expectNoNotifications,
   getApiKey,
-  setBaseUrlIfLocal,
-  setupLocalModels,
   testIfModelsEnabled,
   waitForMessagesToBePosted,
 } from "./test-utils.js";
@@ -77,7 +75,6 @@ describe("Integration test", function () {
     setupHooks();
     Hooks.call("init");
     Hooks.call("setup");
-    setupLocalModels();
   });
 
   const hostedModels = getAvailableModels();
@@ -87,7 +84,6 @@ describe("Integration test", function () {
         model,
       async () => {
         game.settings.set("unkenny", "apiKey", getApiKey(model));
-        setBaseUrlIfLocal(model);
         await postMessageAndCheckReply(model);
       },
     );
@@ -96,7 +92,6 @@ describe("Integration test", function () {
       game.settings.set("unkenny", "prefix", "whisper");
       game.user.name = "Alice";
       game.settings.set("unkenny", "apiKey", getApiKey(model));
-      setBaseUrlIfLocal(model);
       const reply = await postMessageAndCheckReply(model);
       expect(reply).to.include("/whisper Alice");
     });

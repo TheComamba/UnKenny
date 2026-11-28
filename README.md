@@ -83,6 +83,20 @@ If you want to add a new language, add a file called `src/lang/<new-lang>.json`,
 
 If you develop a feature or fix a bug, please make sure that the behaviour is covered by tests. It may be necessary to expand the FoundryVTT mock contained in the `__mocks__` folder. Without thorough test coverage this module quickly becomes unmaintainable.
 
+## Development
+
+Development uses the Node.js version that Foundry v14 requires (pinned in `.nvmrc`) and npm 11.10 or later, which enforces the dependency cooldown configured in `.npmrc`.
+
+```bash
+nvm install
+npm ci
+npm test
+```
+
+`scripts/test.sh --live` additionally runs the tests that call the real model providers. They need API keys in a `.env` file in the repository root (`OPENAI_API_KEY`, `GOOGLE_API_KEY`) and cost money.
+
+`foundry_scripts/setup.sh` sets up a fresh machine (nvm, Node.js, formatter and linter). `foundry_scripts/update.sh` updates the dependencies and pins the packages Foundry ships (Handlebars, jQuery) to Foundry's versions. Both read the path to a local Foundry installation from `FOUNDRY_LOCAL_INSTALLATION_PATH` in `.env`, e.g. `FOUNDRY_LOCAL_INSTALLATION_PATH=~/foundryvtt_v14`. Format the code with `foundry_scripts/format.sh` before committing; CI checks it.
+
 ## Manual Installation
 
 To manually install UnKenny (e.g. for development), copy the src/ folder of this repository to the {userData}/Data/modules/ folder of Foundry, and then rename it to 'unkenny' (the id declared in module.json).
@@ -97,7 +111,7 @@ ln -s {folder containing git repo}/UnKenny/src {Foundry user data}/Data/modules/
 
 This software is distributed under the [MIT](https://choosealicense.com/licenses/mit/) license. In a nutshell this means that all code is made public, and you are free to use it without any charge.
 
-We do not provide any guarantees for the licenses under which the models are distributed. The local models have some open source licensing, OpenAI's models are proprietary.
+We do not provide any guarantees for the licenses under which the models are distributed. Please check the terms of the provider or model you use.
 
 ## Acknowledgments
 

@@ -31,7 +31,8 @@ Tests are a central part of this project’s development approach. Every new fea
 - The project uses a structured test suite designed to validate individual components and end-to-end behavior.
 - Unit tests verify that small pieces of logic behave as intended.
 - Integration tests check how these pieces work together across the larger system.
-- Run tests locally with "scripts/test.sh" or "scripts\test.ps1". Add the "-a" flag to include tests that make calls to the OpenAI API.
+- Run tests locally with `npm test` (see the "Development" section of the README for the setup). `scripts/test.sh --live` additionally runs the tests that call the real model providers; they need API keys and cost money.
+- Format the code with `foundry_scripts/format.sh` before opening a PR; CI checks it.
 - Tests run automatically through the repository’s CI pipeline to catch issues early.
 
 If you’re unfamiliar with the project’s test layout, take a quick look inside the tests/ directory. The structure is designed to be readable and intuitive. When in doubt, mirror the style and patterns found in existing tests.

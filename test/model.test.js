@@ -1,7 +1,6 @@
 import { expect } from "chai";
 import { getModelsByType, getModelToTextMap } from "../src/scripts/models.js";
 import mockReset from "../__mocks__/main.js";
-import { setupLocalModels } from "./test-utils.js";
 
 describe("getModelToTextMap", function () {
   this.beforeEach(() => {
@@ -33,7 +32,7 @@ describe("getModelsByType", function () {
   });
 
   it("should return models by type", () => {
-    setupLocalModels();
+    game.settings.set("unkenny", "customModel", "my_custom_model");
 
     const openaiModels = getModelsByType("openai");
     expect(openaiModels).to.be.an("array");
