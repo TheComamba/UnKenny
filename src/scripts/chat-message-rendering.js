@@ -20,7 +20,7 @@ function adjustHtml(message, html) {
 
   let audience;
   if (hasSpeaker) {
-    audience = message.user.name;
+    audience = message.author?.name;
   } else {
     audience = getNameOfActor(conversationWith);
   }

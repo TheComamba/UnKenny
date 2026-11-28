@@ -2,17 +2,19 @@
 # Runs the test suite.
 #
 # Usage: scripts/test.sh [--live]
-#   --live  Also run the tests that call the real model providers (needs API keys in .env).
+#   --live  Also check the real model providers (needs API keys in .env). Set LIVE_GENERATION=true to
+#           additionally run one tiny, paid generation per curated model.
 
 set -e
 
 # Change to git root directory
 cd "$(git rev-parse --show-toplevel)"
 
+live=false
 for arg in "$@"; do
     case $arg in
         --live)
-            export RUN_REMOTE_TESTS=true
+            live=true
             ;;
         *)
             echo "Unknown argument: $arg" >&2
@@ -23,8 +25,6 @@ done
 
 npm test
 
-if grep -r -q 'mocks' src/; then
-    echo "'mocks' found in src/ files:"
-    grep -r 'mocks' src/
-    exit 1
+if [ "$live" = true ]; then
+    npm run test:live
 fi

@@ -113,7 +113,7 @@ and `03ba5d3` (CI, Dependabot, Ollama removal). Deviations from the steps below:
   regenerated from scratch, and `node_modules` (pnpm layout) was deleted as well.
 - `.prettierrc.json` (a symlink into `foundry_scripts`) is committed too, because the CI
   format check needs it.
-- `actions/checkout` was also bumped (to v7) in the TODO and consistency workflows.
+- `actions/checkout` was also bumped (to v7) in the open-markers check and consistency workflows.
 - `.vscode/launch.json` lost "Run all tests" as well; without the local part it equalled
   "Run remote model tests".
 - `scripts/test.sh` now runs `npm test` instead of `test:coverage`.
@@ -168,7 +168,39 @@ and `03ba5d3` (CI, Dependabot, Ollama removal). Deviations from the steps below:
 **Done when** a fresh clone runs `nvm install && npm ci && npm test` with no warnings, CI is
 one green job (format, test), and `package-lock.json` is the only lockfile.
 
-## Phase 2: test harness in AssetAuditor style (one or two sessions)
+## Phase 2: test harness in AssetAuditor style (done)
+
+Outcome: 113 tests in `test/*.test.mjs` run offline in about 1 s. Coverage went from 77.7 % of
+lines (95.7 % branches, 84.6 % functions) to 99.3 % (96.5 %, 98.7 %). Deviations and discoveries:
+
+- The helper builds documents the way v14 does: `getFlag` is synchronous and throws for unknown
+  scopes, `create` runs `_preCreate`, the `preCreate` hook, a simulated server round trip (one
+  macrotask) and the `create` hook, unregistered settings throw, and `set` validates `choices`.
+  Tests that relied on the looser mocks (unregistered settings, `null` for unset flags) were
+  adjusted to the real behaviour.
+- The 2.x code loads the openai SDK from a CDN. Instead of keeping `isTestEnvironment()`, the
+  helper registers a Node resolve hook (`module.registerHooks`) that maps CDN imports to the local
+  package. `src/` contains no test logic any more.
+- `chat-message-rendering.js` read `message.user`, which no longer exists in v14 (it is `author`),
+  so every NPC reply threw while being rendered. Fixed in `src/` (one line).
+- Correction to finding D: without Talking Actors, v14's `processMessage` does not post "/talk …"
+  literally; it **throws** "not a valid chat command". The Phase 4 fallback is therefore needed
+  to avoid an error, not just a cosmetic issue. A test records the current behaviour.
+- Other 2.x behaviours now recorded by tests, all replaced in Phases 3 and 4: a curated model
+  without API key throws from the SDK constructor instead of showing a notification;
+  `finish_reason: "length"` is ignored; whether the new request appears twice in the history
+  depends on the alias lookup finishing before the server round trip (finding C).
+- The fake server also serves Anthropic `POST /v1/messages`, checked by `test/llm-server.test.mjs`;
+  no source code uses it yet.
+- `test/live/env.mjs` accepts `GOOGLE_API_KEY` (the 2.x name in `.env`) as a fallback for
+  `GEMINI_API_KEY`. The first run of `models-exist` found that **OpenAI no longer lists
+  `gpt-4.1-nano`**, so it fails until Phase 3 updates the model table; Gemini passed.
+- The GitHub secrets `ANTHROPIC_API_KEY` and `GEMINI_API_KEY` have to be added (or the Google
+  secret renamed) for `live.yml`. Its manual trigger has a checkbox for the paid generation check.
+- `scripts/check-foundry-api.sh ~/foundryvtt_v14` reports `getChatLogEntryContext` as missing
+  (finding F) and passes everything else. That failure is expected until Phase 5.
+- Left over: `jsdom` stays at ^28 (AssetAuditor uses ^30), and `npm audit` still reports
+  `handlebars` 4.7.9, which is pinned to Foundry's version.
 
 1. Create `test/helpers/foundry.mjs` (pattern: AssetAuditor `tests/helpers/foundry.mjs`).
    It builds a JSDOM, `game` (actors, messages, users including `activeGM`, settings with

@@ -1,0 +1,36 @@
+name: Live provider checks
+
+# Calls the real model providers. Never a required check: it needs secrets and depends on the providers.
+on:
+  workflow_dispatch:
+    inputs:
+      generation:
+        description: "Also run one tiny generation per curated model (costs a little money)"
+        type: boolean
+        default: false
+  schedule:
+    - cron: "17 6 * * 1"
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+
+      - name: Use the Node.js version pinned in .nvmrc
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run test:live
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          LIVE_GENERATION: ${{ inputs.generation && 'true' || 'false' }}
