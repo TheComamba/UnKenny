@@ -33,7 +33,7 @@
   },
   "dependencies": {
     "handlebars": "^4.7.9",
-    "jquery": "^3.7.1",
+    "jquery": "^4.1.0",
     "openai": "^6.39.1"
   }
 }
