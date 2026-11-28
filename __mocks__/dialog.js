@@ -1,15 +1,15 @@
 export default class Dialog {
-    constructor() {}
+  constructor() {}
 
-    render(_someBoolean) {
-        return new Promise((resolve, reject) => {
-            resolve();
-        });
-    }
+  render(_someBoolean) {
+    return new Promise((resolve, reject) => {
+      resolve();
+    });
+  }
 
-    close() {
-        return new Promise((resolve, reject) => {
-            resolve();
-        });
-    }
+  close() {
+    return new Promise((resolve, reject) => {
+      resolve();
+    });
+  }
 }

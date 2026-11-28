@@ -17,18 +17,20 @@ const Hooks = {
     if (!this.events[event]) {
       return;
     }
-    this.events[event] = this.events[event].filter(cb => cb !== callback);
+    this.events[event] = this.events[event].filter((cb) => cb !== callback);
   },
   call: function (event, ...args) {
     if (!this.events[event]) {
       return true;
     }
-    const isInterrupted = this.events[event].some(callback => callback(...args) === false);
+    const isInterrupted = this.events[event].some(
+      (callback) => callback(...args) === false,
+    );
     return !isInterrupted;
   },
   reset: function () {
     this.events = {};
-  }
+  },
 };
 
 export default Hooks;

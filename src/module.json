@@ -14,11 +14,9 @@
   "version": "2.1.0",
   "compatibility": {
     "minimum": "11",
-		"verified": "12"
+    "verified": "12"
   },
-  "esmodules": [
-    "scripts/main.js"
-  ],
+  "esmodules": ["scripts/main.js"],
   "languages": [
     {
       "lang": "en",

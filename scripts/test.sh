@@ -1,39 +1,30 @@
 #!/bin/bash
+# Runs the test suite.
+#
+# Usage: scripts/test.sh [--live]
+#   --live  Also run the tests that call the real model providers (needs API keys in .env).
 
 set -e
 
 # Change to git root directory
 cd "$(git rev-parse --show-toplevel)"
 
-for arg in "$@"
-do
+for arg in "$@"; do
     case $arg in
-        -a|--all)
-        export RUN_REMOTE_TESTS=true
-        export RUN_LOCAL_TESTS=true
-        shift # Remove --all or -a from processing
-        ;;
-        -l|--local)
-        export RUN_LOCAL_TESTS=true
-        shift # Remove argument name from processing
-        ;;
-        -r|--remote)
-        export RUN_REMOTE_TESTS=true
-        shift # Remove argument name from processing
-        ;;
+        --live)
+            export RUN_REMOTE_TESTS=true
+            ;;
+        *)
+            echo "Unknown argument: $arg" >&2
+            exit 1
+            ;;
     esac
 done
 
-if [[ "$RUN_LOCAL_TESTS" == "true" ]]; then
-    ./scripts/local_model.sh start
-fi
+npm test
 
-echo "Running tests..."
-npm run test:coverage
-
-if grep -r -q 'mocks' src/
-then
+if grep -r -q 'mocks' src/; then
     echo "'mocks' found in src/ files:"
-    grep -r -q 'mocks' src/
+    grep -r 'mocks' src/
     exit 1
 fi

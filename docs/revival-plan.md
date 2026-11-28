@@ -1,0 +1,434 @@
+# UnKenny revival plan (target: 3.0.0, Foundry v14 only)
+
+Written 2026-11-28 from an analysis of this repository, `~/git/AssetAuditor`, the shared
+`foundry_scripts` submodule and the Foundry v14 (build 370) client source in
+`~/foundryvtt_v14/resources/app/client`.
+
+Decisions already taken:
+
+| Topic             | Decision                                                                                                                                                                                                                                                      |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Package manager   | **npm everywhere**, because npm now has a release-age cooldown (`min-release-age`, in days). `foundry_scripts` already made the switch (submodule at `228ecb1`); UnKenny still has to drop `pnpm-lock.yaml`.                                                  |
+| Node version      | Pinned by `foundry_scripts`: `setup.sh`/`update.sh` write the exact minimum Node version of the local Foundry installation (`FOUNDRY_LOCAL_INSTALLATION_PATH` in `.env`) into `.nvmrc` and refuse an npm older than 11.10.0.                                  |
+| LLM client        | **Drop the `openai` SDK.** Call the HTTP APIs with plain `fetch`.                                                                                                                                                                                             |
+| Who calls the LLM | **The active GM's client** (`game.users.activeGM`) generates and posts every reply.                                                                                                                                                                           |
+| Providers         | **OpenAI, Anthropic and Google Gemini**, plus the existing generic "custom model + base URL" (any OpenAI-compatible endpoint). Gemini is called through Google's OpenAI-compatible endpoint, so it shares the OpenAI adapter and needs no adapter of its own. |
+| Ollama            | **Removed completely**: `scripts/local_model.sh`, the "local" test mode, `RUN_LOCAL_TESTS`, the `llama3.2` test model, the VS Code launch configurations and every documentation mention.                                                                     |
+| Foundry versions  | **Exactly v14**: `"minimum": "14"`, `"verified": "14"`, `"maximum": "14"`.                                                                                                                                                                                    |
+| `/talk`           | The `talk` prefix belongs to the third-party module **Talking Actors** (`acd-talking-actors`, https://github.com/acd-jake/acd-talking-actors), not to Foundry core. It is kept as an option and documented as an optional integration with that module.       |
+
+Each phase below is sized for one session, ends with green tests, and can be its own PR.
+Phases 0–2 are the maintainability work; 3–6 are the architecture rework; 7 is the release.
+
+---
+
+## Findings (why each step exists)
+
+### Tooling and maintainability
+
+1. **Node version, package manager and cooldown are handled by `foundry_scripts` now.**
+   The submodule (at `228ecb1`) pins Node to Foundry's requirement through `.nvmrc`, uses
+   npm with `min-release-age=1`, enforces npm ≥ 11.10.0 (older npm silently ignores the
+   key), and its `update.sh` pins packages that Foundry ships (here `handlebars` and
+   `jquery`) to Foundry's exact versions. What is left in UnKenny: run the new `setup.sh`,
+   commit the generated `.nvmrc`, and delete `pnpm-lock.yaml` and the dangling
+   `pnpm-workspace.yaml` symlink (Phase 1). CI also tests Node 22, which Foundry v14 does
+   not support (it needs `>=24.22.1 <25`).
+2. **The `test_setup_script.yml` workflow will now fail.** It runs `setup.sh` in bare
+   distro containers, but `setup.sh` needs a Foundry installation
+   (`FOUNDRY_LOCAL_INSTALLATION_PATH`) to determine the Node version.
+3. **The runtime "dependencies" are not runtime dependencies.**
+   - `handlebars` and `jquery` are supplied by Foundry; here they are only used by tests.
+     Foundry v14 ships **jQuery 3.7.1 and Handlebars 4.7.9**; `update.sh` now pins exactly
+     those, but Dependabot does not know about the pins and will propose jQuery 4.
+   - `openai` in `package.json` is never shipped. `src/scripts/shared.js` imports
+     `https://cdn.jsdelivr.net/npm/openai/+esm` at runtime with **no version**. Every new
+     openai release, including breaking majors, reaches all users immediately, and the
+     module needs internet access to a third-party CDN.
+4. **There are too many dev dependencies for what they do**: mocha, chai, sinon, c8,
+   cross-env, dotenv, i18next and i18next-fs-backend. (`globals` stays: the shared ESLint
+   config needs it, together with `eslint`, `@eslint/js` and `prettier`, which `setup.sh`
+   adds.) AssetAuditor does the same job with `node --test`, `node:assert` and a single JSDOM
+   helper. Node 24 has all of this built in: `node:test`, `mock.fn`/`mock.method`,
+   `--experimental-test-coverage`, and `process.loadEnvFile()` instead of dotenv.
+5. **Tests are not stable by design.**
+   - "Remote" tests call real OpenAI/Gemini models on every PR (they cost money, need
+     secrets, and depend on model behaviour and availability).
+   - "Local" tests install Ollama and pull `llama3.2` inside CI. This is removed entirely
+     (see the Ollama decision above).
+   - CI runs everything on 3 OS × 2 Node versions, even though the code never touches the OS.
+   - `src/` contains test-only logic (`isTestEnvironment()`, `NODE_ENV`), and a grep for
+     the word "mocks" guards against leaks.
+6. **There are 14 mock files** in `__mocks__/`, hand-written per Foundry class, each
+   imitating a slightly different subset of Foundry. AssetAuditor's single
+   `tests/helpers/foundry.mjs` is easier to keep in sync.
+
+### Foundry quirks and workarounds in the code (all checked against v14 source)
+
+| #   | Current workaround                                                                                                                                                                                                  | Problem                                                                                                                                                                                                                                                                                                                                                                                                               | Stable v14 replacement                                                                                                                                                                                                                                                                                                            |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A   | Replaces `CONFIG.ChatMessage.documentClass` with a subclass, done twice (`init` and `setup`), plus `classContainsUnKennyChatMessage` because other modules also replace the class.                                  | It fights other modules over a global and depends on load order. The comment says the `instanceof` check fails "sporadically".                                                                                                                                                                                                                                                                                        | Document hooks only: `preCreateChatMessage` (flag the message) and `createChatMessage` (trigger the reply on the active GM). No class replacement.                                                                                                                                                                                |
+| B   | Posts the reply through `ui.chat.processMessage(text + "#UnKennyResponseChatDataInJsonFormat: {json}")`, then parses that JSON back out of the content in an overridden `_initialize` to set the speaker and flags. | A string protocol hidden in message content. It breaks if content gets sanitised or reformatted, or if the LLM's output contains the marker.                                                                                                                                                                                                                                                                          | `ChatMessage.implementation.create({content, speaker: ChatMessage.getSpeaker({actor}), whisper, flags: {unkenny: {...}}}, {messageMode})`.                                                                                                                                                                                        |
+| C   | `async _preCreate` override calls an async alias lookup and fires `triggerResponse` without awaiting it, before the message exists.                                                                                 | It replies even if creation fails, and the reply runs on the sender's client.                                                                                                                                                                                                                                                                                                                                         | `createChatMessage` hook, runs after the message is saved; the code checks `game.user === game.users.activeGM`.                                                                                                                                                                                                                   |
+| D   | The `prefix` setting builds chat-command strings: `"/whisper <user> "` and `"/talk "`.                                                                                                                              | `/talk` is **not** a Foundry core command; it comes from the **Talking Actors** module (`acd-talking-actors`), which reads it in its `chatMessage` hook, speaks the text through a TTS connector and posts its own message. None of this is documented in UnKenny, and without that module active the text "/talk …" is posted literally. `/whisper Name` without brackets breaks for user names that contain spaces. | A "reply mode" option: `default` / `public` / `whisper to requester` / `GM only`, built with `whisper: [userIds]` and `ChatMessage.applyMode`; plus `talk (requires Talking Actors)`, which stays on `ui.chat.processMessage("/talk " + text, {speaker})` so that Talking Actors' `chatMessage` hook still sees it (see Phase 4). |
+| E   | `getActorSheetHeaderButtons` hook.                                                                                                                                                                                  | AppV1 only; deprecated since v13 and removed in v16.                                                                                                                                                                                                                                                                                                                                                                  | `getHeaderControlsActorSheetV2(app, controls)`; entries are `{icon, label, action, onClick, visible, ownership}`. Keep the V1 hook only as a fallback for systems still on V1 sheets.                                                                                                                                             |
+| F   | `getChatLogEntryContext` hook with jQuery `li.data("messageId")`.                                                                                                                                                   | **That hook name no longer fires**; v14 fires `getChatMessageContextOptions`, and entries are `{label, icon, visible(li), onClick(event, li)}` with `li.dataset.messageId`. The "remove from conversation" menu entry is therefore probably dead today.                                                                                                                                                               | Use the v14 hook and entry shape.                                                                                                                                                                                                                                                                                                 |
+| G   | `renderChatMessage` / `renderChatLog` hooks using jQuery `html.find(...)`, an inline `style=`, and a button injected into `.control-buttons`.                                                                       | v13+ hands over an `HTMLElement`, not jQuery (`renderChatMessageHTML`). Injecting into `.control-buttons` depends on core markup, which core hides for GMs in some layouts (`chat.mjs:1531`).                                                                                                                                                                                                                         | `renderChatMessageHTML` with plain DOM and a CSS class in `styles/unkenny.css`. Move "clear all conversations" to a GM-only settings menu (`game.settings.registerMenu`) with `DialogV2.confirm`. Stable API, no DOM injection.                                                                                                   |
+| H   | `UnKennySheet extends DocumentSheet`, `Dialog`, `UnKennyInfo extends Dialog`.                                                                                                                                       | AppV1; deprecated since v13, removed in v16. Manual `isSelected` bookkeeping plus an `_onChangeInput` override. `UnKennyInfo` is unused.                                                                                                                                                                                                                                                                              | `HandlebarsApplicationMixin(DocumentSheetV2)` with `PARTS`, a `form` handler and the `{{selectOptions}}` helper; `DialogV2.confirm`; delete `UnKennyInfo`.                                                                                                                                                                        |
+| I   | Flags are written with about 10 separate `setFlag`/`unsetFlag` calls on save, and read with `await getFlag(...)` everywhere.                                                                                        | 10 database round-trips and re-renders per save. `getFlag` is synchronous, so the `async` spreads needlessly; that is why alias lookup cannot run inside a synchronous `preCreate` hook.                                                                                                                                                                                                                              | A single `actor.update({flags: {unkenny: {...}}})`, using `_del` (v14 `ForcedDeletion`; the `-=` key syntax is deprecated in v14) for cleared values. Make flag reads synchronous.                                                                                                                                                |
+| J   | The `model` setting's `choices` are computed once at `init` from `customModel`.                                                                                                                                     | Changing the custom model only appears after a reload, and nothing tells the user.                                                                                                                                                                                                                                                                                                                                    | `requiresReload: true` on `customModel`, or build the choices lazily.                                                                                                                                                                                                                                                             |
+| K   | `minNewTokens` setting and actor flag.                                                                                                                                                                              | It is never sent to any API.                                                                                                                                                                                                                                                                                                                                                                                          | Remove it (3.0.0 is breaking anyway).                                                                                                                                                                                                                                                                                             |
+| L   | `temperature` / `frequency_penalty` / `max_tokens` are sent to every model.                                                                                                                                         | Current reasoning models reject or ignore these. OpenAI GPT-5-family wants `max_completion_tokens` and rejects non-default `temperature`. Anthropic's current models return a 400 for `temperature`. Thinking tokens can use up a 250-token budget and leave an empty reply.                                                                                                                                          | A per-model capability table (see Phase 3).                                                                                                                                                                                                                                                                                       |
+| M   | The LLM's reply is inserted as HTML (newlines become `<br>`).                                                                                                                                                       | Players can prompt-inject markup into a message every client renders.                                                                                                                                                                                                                                                                                                                                                 | Escape the reply text, then convert newlines.                                                                                                                                                                                                                                                                                     |
+| N   | The world-scoped `apiKey` setting.                                                                                                                                                                                  | World settings reach every client, so every player can read the key. Generation on the GM's client is what makes the fix possible.                                                                                                                                                                                                                                                                                    | See Phase 6.                                                                                                                                                                                                                                                                                                                      |
+
+---
+
+## Phase 0: foundry_scripts (done; submodule at `228ecb1`)
+
+The submodule now provides npm with the cooldown, the Node pin through `.nvmrc`, the npm
+version check, the pins for Foundry-shipped packages, and `format.sh` / `lint.sh`
+(Prettier and ESLint). Small leftovers, none blocking UnKenny:
+
+- `setup.sh` still bootstraps nvm with install script `v0.38.0` (2021).
+- `.npmrc` has no `engine-strict=true`, so `engines` ranges are only warnings. Optional;
+  `devEngines` (Phase 1) errors without it.
+- The distro test for `setup.sh` (`test_setup_script.yml`, currently in UnKenny) belongs in
+  foundry_scripts, and needs a fake Foundry `package.json` fixture plus
+  `FOUNDRY_LOCAL_INSTALLATION_PATH` to work now.
+- AssetAuditor: update the submodule there too, delete its `pnpm-lock.yaml`.
+- `setup.sh` detects nvm with `command -v nvm`, which fails in a non-interactive shell where
+  nvm is not loaded yet, so it re-runs the nvm installer every time. Source
+  `$NVM_DIR/nvm.sh` first, as `update.sh` does.
+- A `node_modules` left over from pnpm (it contains `node_modules/.pnpm`) makes
+  `npm install` crash with `Cannot read properties of null (reading 'matches')`. `setup.sh`
+  could delete `node_modules` when it finds `.pnpm` in it. AssetAuditor will hit this too.
+
+## Phase 1: tooling in UnKenny (done)
+
+Outcome: commits `f9bc25b` (npm, `.nvmrc`, lockfile, `package.json`), `f80d291` (Prettier)
+and `03ba5d3` (CI, Dependabot, Ollama removal). Deviations from the steps below:
+
+- The committed `package-lock.json` was out of sync with `package.json`, so it was deleted and
+  regenerated from scratch, and `node_modules` (pnpm layout) was deleted as well.
+- `.prettierrc.json` (a symlink into `foundry_scripts`) is committed too, because the CI
+  format check needs it.
+- `actions/checkout` was also bumped (to v7) in the TODO and consistency workflows.
+- `.vscode/launch.json` lost "Run all tests" as well; without the local part it equalled
+  "Run remote model tests".
+- `scripts/test.sh` now runs `npm test` instead of `test:coverage`.
+- Left over: `npm ci` still prints one deprecation warning (`glob@10`, from mocha/c8), and
+  `npm audit` reports findings in the same test-only packages plus `handlebars` 4.7.9 (the
+  version Foundry ships). Both disappear with Phase 2.
+
+1. Add `FOUNDRY_LOCAL_INSTALLATION_PATH=~/foundryvtt_v14` to `.env` (it is not there yet),
+   then run `foundry_scripts/setup.sh`. It removes the `pnpm-workspace.yaml` symlink, writes
+   `.nvmrc` (24.22.1), and adds `prettier`, `eslint`, `@eslint/js` and the `eslint.config.mjs`
+   / `.prettierrc.json` files. Commit `.nvmrc` and `eslint.config.mjs`; delete
+   `pnpm-lock.yaml`; run `foundry_scripts/update.sh` once so `package-lock.json` is
+   regenerated and `handlebars`/`jquery` are pinned to Foundry's versions.
+2. Run `foundry_scripts/format.sh` once, as a separate commit. Linting waits until Phase 7:
+   Phases 3 to 6 rewrite most of the code, so fixing lints now would be wasted work.
+3. `package.json`:
+   - `"private": true`, and fill in `"author"`.
+   - `"engines": {"node": ">=24.22.1 <25"}`.
+   - `"devEngines": {"runtime": {"name": "node", "version": ">=24.22.1 <25", "onFail": "error"},
+"packageManager": {"name": "npm", "version": ">=11.10.0", "onFail": "error"}}`, so that
+     `npm ci` outside the scripts (CI, a fresh clone) also refuses an npm without the cooldown.
+   - Move `handlebars`, `jquery` and `openai` to `devDependencies` (`openai` disappears in
+     Phase 3, `jquery` in Phase 5). `update.sh` keeps the pins in whichever field they are.
+4. `.github/workflows/test.yml`: a single job on `ubuntu-latest` using
+   `actions/setup-node` with `node-version-file: .nvmrc` and `cache: npm`, then `npm ci`,
+   `foundry_scripts/format.sh --check` and `npm test` (`foundry_scripts/lint.sh` is added in
+   Phase 7). Drop the
+   Windows/macOS/Node matrix and the remote/local branches; they come back as a separate,
+   opt-in workflow in Phase 2. Bump `actions/checkout` and `actions/setup-node` to their
+   current major versions. Delete `test_setup_script.yml` from UnKenny (see Phase 0).
+5. `.github/dependabot.yml`:
+   - Add a `github-actions` ecosystem.
+   - Add `cooldown: {default-days: 1}` to both ecosystems.
+   - Fix the group: `patterns` matches package names, so the current
+     `patterns: ["minor", "patch"]` groups nothing. Use
+     `patterns: ["*"]` + `update-types: ["minor", "patch"]`.
+   - Add `ignore` entries for `handlebars` and `jquery` (all versions): `update.sh` pins
+     them to whatever Foundry ships, and a Dependabot bump would undo that.
+6. Delete `scripts/test.ps1`. Simplify `scripts/test.sh` to `npm test` plus optional
+   `--live`. Update `CONTRIBUTING.md`, and add a "Development" section to the README
+   (`nvm install && npm ci && npm test`) like AssetAuditor's.
+7. Remove Ollama completely:
+   - Remove the `--local`/`-l`/`--all` handling and `RUN_LOCAL_TESTS` from `scripts/test.sh`.
+   - Delete the "Run local model tests" configuration in `.vscode/launch.json`, and the
+     local part of "Run all tests".
+   - Remove the local branch in `test/test-utils.js`: `setupLocalModels`, the `llama3.2`
+     model, the `127.0.0.1:11434` base URL, and the local cases in `testIfModelsEnabled` /
+     `getAvailableModels`.
+   - Run `git grep -i -E "ollama|llama|11434|RUN_LOCAL|local_model"` to confirm nothing is
+     left.
+
+**Done when** a fresh clone runs `nvm install && npm ci && npm test` with no warnings, CI is
+one green job (format, test), and `package-lock.json` is the only lockfile.
+
+## Phase 2: test harness in AssetAuditor style (one or two sessions)
+
+1. Create `test/helpers/foundry.mjs` (pattern: AssetAuditor `tests/helpers/foundry.mjs`).
+   It builds a JSDOM, `game` (actors, messages, users including `activeGM`, settings with
+   `register`/`get`/`set` and `choices` validation, `i18n`), `Hooks` (records `on`/`once`
+   and can `call`), `ui.notifications`, `ChatMessage` (with `getSpeaker`, `create` that
+   fires `preCreate`/`create` hooks, `applyMode`), `foundry.applications.api`
+   (`ApplicationV2`, `DocumentSheetV2`, `HandlebarsApplicationMixin`, `DialogV2`), and the
+   `_del` operator. A `reset()` function runs before each test.
+2. i18n: the AssetAuditor-style `translate` from `src/lang/en.json`. Keep the useful
+   strictness of the current mock: throw on a missing key, on a placeholder that is missing
+   from the string, and on `localize` called with arguments.
+3. Fake LLM server: `test/helpers/llm-server.mjs`, built on `node:http` and listening on
+   port 0. It implements `POST /v1/chat/completions` and `POST /v1/messages`, records each
+   request (headers and body), and answers with scripted responses: success, HTTP 4xx/5xx,
+   malformed JSON, empty content, or a reply stopped at the token limit. Every LLM test
+   points the base URL at it, so the default suite is deterministic, offline and needs no
+   API key.
+4. Port the existing tests to `node:test` and `node:assert/strict`, test by test, keeping
+   the behaviours they check. Replace sinon with `mock.fn()`/`mock.method()` from
+   `node:test`.
+5. `package.json` scripts:
+   - `"test": "node --test test/*.test.mjs"`
+   - `"test:coverage": "node --test --experimental-test-coverage --test-coverage-include='src/**' test/*.test.mjs"`
+   - `"test:live": "node --test test/live/*.test.mjs"`: real providers; reads `.env` with
+     `process.loadEnvFile()` and skips each provider that has no key.
+6. Live checks that cost nothing: `test/live/models-exist.test.mjs` calls `GET /v1/models`
+   for OpenAI, Anthropic and Gemini (`GET /v1beta/openai/models`) and asserts that every
+   curated model ID still exists. This
+   catches deprecations before users do. A tiny one-message generation per model is a
+   second, opt-in check.
+7. `.github/workflows/live.yml`: `workflow_dispatch` plus a weekly `schedule`, using the
+   repository secrets `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` and `GEMINI_API_KEY`. It is **never** a required
+   PR check.
+8. Remove mocha, chai, sinon, c8, cross-env, dotenv, i18next and i18next-fs-backend, then
+   `__mocks__/` and `mocha.setup.js`. Remove `isTestEnvironment()` and the "mocks" grep.
+9. Optional, local only: `scripts/check-foundry-api.sh ~/foundryvtt_v14`. It greps the
+   installed Foundry client for every hook name and API UnKenny uses (`hooks.mjs`, the
+   `chat.mjs` context menu `hookName`, `DialogV2`, `DocumentSheetV2`, `_del`). Run it when
+   Foundry updates; it would have caught finding F.
+
+**Done when** the end state is `devDependencies` = `jsdom` plus the lint/format tooling
+(`prettier`, `eslint`, `@eslint/js`, `globals`) (+ `handlebars`, `jquery` until Phase 5),
+runtime `dependencies` is empty, and coverage is at least the current
+level.
+
+## Phase 3: LLM layer without SDK, plus the model update (one session)
+
+1. **Spike first (30 min, by hand from a browser console in a running Foundry):**
+   - Can `fetch("https://api.anthropic.com/v1/messages")` be called from the browser with
+     the header `anthropic-dangerous-direct-browser-access: true`? (CORS)
+   - The same for OpenAI `/v1/chat/completions` and for Gemini
+     `https://generativelanguage.googleapis.com/v1beta/openai/chat/completions` (2.x
+     already called Gemini from the browser through the SDK, so this is expected to work).
+2. `src/scripts/providers/openai-chat.js`: `POST {baseUrl}/chat/completions`. Used for
+   OpenAI, for Gemini (fixed base URL
+   `https://generativelanguage.googleapis.com/v1beta/openai/`, key as `Bearer` token) and
+   for custom OpenAI-compatible endpoints.
+3. `src/scripts/providers/anthropic-messages.js`: `POST https://api.anthropic.com/v1/messages`
+   with headers `x-api-key`, `anthropic-version: 2026-10-21` and
+   `anthropic-dangerous-direct-browser-access: true`.
+   - `system` goes top-level, not into `messages`.
+   - `max_tokens` is required.
+   - **Never send `temperature`, `top_p` or `top_k`.** API version `2026-10-21` returns a
+     400 for them on every model.
+   - Set `output_config: {effort: "low"}` for NPC chat; on Claude Haiku 5.5 the default is
+     `medium`.
+   - Read the text from the `content` blocks where `type === "text"`, and check
+     `stop_reason`: handle `max_tokens` and `refusal` with a clear notification.
+   - Consecutive messages with the same role are allowed (the API merges them), so the
+     message history needs no reshaping.
+4. `src/scripts/models.js` becomes a capability table. Each entry has `{id, label, provider,
+tokenParam, supportsTemperature, supportsFrequencyPenalty, extraBody}`. Custom models
+   get the permissive defaults (every parameter is sent).
+5. Curated models. Verify each ID with `GET /v1/models` on the day of implementation:
+   - **Anthropic** (prices per million input/output tokens): `claude-haiku-5-5`
+     ($0.10 / $0.50), the obvious default for NPC chat, and `claude-sonnet-5-5`
+     ($2 / $10) for higher quality.
+   - **OpenAI**: the current small, cheap GPT-5-family models (nano/mini tier plus one
+     flagship). For reasoning models, send `max_completion_tokens` instead of
+     `max_tokens`, send no `temperature`/`frequency_penalty`, and set the lowest
+     `reasoning_effort` the model accepts, so the token budget goes to the reply.
+     Identify the exact IDs at implementation time; they were not checked for this plan.
+   - **Gemini**: the current cheap Flash/Flash-Lite models plus one Pro model, replacing
+     2.x's `gemini-2.5-flash-lite`. Thinking models spend the token budget on reasoning
+     too, so set the lowest `reasoning_effort` the model accepts through the
+     OpenAI-compatible endpoint, and check which of `temperature`/`frequency_penalty` it
+     still accepts. Identify the exact IDs at implementation time.
+6. Shared request code in `llm.js`: `AbortSignal.timeout(60_000)`, one error format
+   (provider, HTTP status, provider error message), escaping of the reply text (finding M),
+   and no retries beyond one on 429/5xx.
+7. Delete `openai-api.js`, `loadExternalModule`, and the `openai` dev dependency.
+8. Tests (fake server): the exact request body per provider and model class, header
+   presence, the missing-key error, each error path, and the reply-escaping case.
+
+## Phase 4: chat flow on hooks, generated by the GM (one session)
+
+1. `preCreateChatMessage(message, data, options, userId)`. This hook is synchronous, so
+   everything it calls must be synchronous.
+   - Find the addressed alias in the text content, then the actor (synchronous flag reads,
+     finding I).
+   - `message.updateSource({"flags.unkenny.conversationWith": actor.id})`.
+   - If `!game.users.activeGM`, warn the sender that UnKenny needs a GM online.
+2. `createChatMessage(message, options, userId)`: return early unless
+   `game.user === game.users.activeGM`, the message has the `conversationWith` flag, and it
+   is not itself a reply (`flags.unkenny.isResponse`). Otherwise collect the conversation,
+   call the LLM, and create the reply (finding B).
+   - The reply mode comes from the new option (finding D). "Whisper to requester" means
+     `whisper: [message.author.id]`, which is why the author must be taken from the
+     message, not from `game.user`.
+   - **`talk` mode (Talking Actors integration):**
+     - Talking Actors handles `/talk` inside the `chatMessage` hook, which only
+       `ChatLog#processMessage` fires, and then creates its own ChatMessage from
+       `chatData.user` and `chatData.speaker`, **dropping any flags**. So in this mode the
+       GM client calls `ui.chat.processMessage("/talk " + text, {speaker:
+ChatMessage.getSpeaker({actor})})`; v14's `processMessage` accepts `speaker`, so no
+       JSON smuggling is needed.
+     - Tag the resulting message: before calling `processMessage`, record the actor in a
+       module-level "pending replies" set. In `preCreateChatMessage` on the GM client, a
+       message whose `speaker.actor` is pending gets
+       `flags.unkenny.{conversationWith, isResponse}`. Clear the entry afterwards, in
+       `finally`.
+     - Availability: offer the option only when
+       `game.modules.get("acd-talking-actors")?.active`. If the mode is configured but the
+       module is inactive, fall back to `default`, with one GM warning naming the module.
+     - Document it everywhere it appears:
+       - The setting's hint in `en.json` and `de.json` ("requires the Talking Actors
+         module").
+       - A short README section "Integration with Talking Actors" with the module link
+         and the version it was tested against (1.1.0, verified for Foundry 14).
+       - A code comment at the `/talk` constant pointing to
+         https://github.com/acd-jake/acd-talking-actors.
+       - The release notes.
+     - Test it with a fake `chatMessage` hook that behaves like Talking Actors: it returns
+       `false` and creates a new message without flags. Assert that the reply still ends
+       up flagged.
+3. Optional user feedback while waiting: a "… is thinking" notification on the GM's client,
+   or a typing indicator.
+4. Conversation building: strip HTML from earlier messages before sending them
+   (`content` is HTML); keep the existing role mapping.
+5. Remove `overwriteChatMessage`, `classContainsUnKennyChatMessage`, `processUnKennyResponse`,
+   `smuggleConversationWithFlagIntoSource` and `unkennyResponseFlag`.
+6. Compatibility check: replies stored by 2.x already carry the `conversationWith` flag and
+   clean content (the 2.x `_initialize` rewrote the source before saving), so old
+   conversations keep working without a data migration. Verify this once in a 2.x world.
+7. Tests:
+   - A player creates "@bob hi": the GM client replies exactly once, and a player client
+     never calls the LLM.
+   - The reply is never answered again (no loop).
+   - With no GM online, the sender gets a warning.
+   - Each reply mode produces the correct `whisper` value.
+   - An unknown alias or an ambiguous alias gives the existing errors.
+
+## Phase 5: UI on ApplicationV2 (one session)
+
+1. `UnKennySheet` → `HandlebarsApplicationMixin(DocumentSheetV2)`:
+   - `DEFAULT_OPTIONS = {tag: "form", form: {handler, closeOnSubmit: true}, window: {resizable: true}}`.
+   - The template is rewritten with `formGroup` / `{{selectOptions}}`, with no manual
+     `isSelected` bookkeeping.
+   - The save handler issues one `actor.update` (finding I) and validates the alias
+     (`\w+`, unique) **before** saving, not after.
+2. Actor sheet entry point: `getHeaderControlsActorSheetV2` → push
+   `{icon: "fa-solid fa-microchip", label, action: "unkenny", visible: () => game.user.isGM, onClick}`.
+   Keep `getActorSheetHeaderButtons` only as long as relevant systems still use V1 sheets
+   (it disappears in v16 anyway).
+3. `getChatMessageContextOptions` → the "Remove from conversation" entry in the v14 shape
+   (finding F).
+4. `renderChatMessageHTML` → add a `.unkenny-marker` element; add `src/styles/unkenny.css`
+   and list it under `"styles"` in `module.json`.
+5. "Clear all conversations": `game.settings.registerMenu(... restricted: true)` opening a
+   small ApplicationV2, or a direct `DialogV2.confirm` (finding G). Also clear the flags in
+   **one** batched `ChatMessage.updateDocuments([...])` instead of one update per message.
+6. Delete `confirmation-dialogue.js` and `unkenny-info.js`; remove `jquery` from the dev
+   dependencies.
+7. Tests render the real `.hbs` template through the helper (like AssetAuditor's
+   `window-v2.test.mjs`), fill in the form, submit, and assert one `update` with the
+   expected flags, including cleared fields becoming `_del`.
+
+## Phase 6: settings, secrets and migration (one session)
+
+1. Settings:
+   - Remove `apiKey` and add `openaiApiKey`, `anthropicApiKey` and `geminiApiKey`; with
+     three providers, one key does not fit. (Custom endpoints keep using a separate
+     `customApiKey`, or none.)
+   - Keep `baseUrl` and `customModel` (with `requiresReload`, finding J).
+   - Remove `minNewTokens` (finding K).
+   - Replace `prefix` with `replyMode` (finding D), including `talk` (Talking Actors).
+   - Show `temperature` and `repetitionPenalty` with a hint that they apply only to models
+     that support them.
+2. API key location. Spike first: which setting scopes does a **player** client actually
+   receive in v14? Open the console as a player in a test world. Then pick one:
+   - **Preferred:** `scope: "client"` keys, kept in the GM's browser `localStorage` and
+     never sent to the server or to other clients. The downside: the key must be entered
+     once per GM device.
+   - Otherwise `scope: "user"`, if the spike shows that user settings are not sent to other
+     users.
+   - The world scope remains acceptable only for custom endpoints that need no key.
+3. One-time migration on `ready`, GM only, versioned through a hidden `schemaVersion` world
+   setting:
+   - Map removed model IDs (the 2.x `gpt-4.1-*`, `gpt-4o` and `gemini-2.5-flash-lite`) to
+     their successor on the same provider (so the copied key below still fits) or to "unset", in the world setting and in every actor's flags.
+   - Map `prefix` to `replyMode` (`whisper` → whisper to requester; `talk` → `talk`;
+     `none` → default).
+   - Remove the `minNewTokens` flags.
+   - Copy the old world `apiKey` into the provider key that matches the old model, then
+     clear it.
+   - Post one GM-only summary message listing what changed.
+4. Tests: migration on a fixture world with 2.x data; idempotency (a second run changes
+   nothing).
+
+## Phase 7: release 3.0.0 (one session)
+
+1. Lint, now that the code has settled: run `foundry_scripts/lint.sh --fix` as a separate
+   commit, fix what remains by hand, and add `foundry_scripts/lint.sh` to the CI job in
+   `.github/workflows/test.yml`.
+2. `module.json`:
+   - `"version": "3.0.0"`.
+   - `"compatibility": {"minimum": "14", "verified": "14", "maximum": "14"}`. This is
+     decided: Foundry refuses to enable 3.0.0 on v13 or v15. Raising `maximum` is an
+     explicit step when Foundry v15 support is added.
+   - Update the manifest, download and readme URLs to `v3.0.0`.
+   - Add `"styles"`.
+3. `package.json` `"version": "3.0.0"`. `check_version_consistency.sh` enforces that
+   module.json, package.json and the release notes agree.
+4. `release_notes/3.0.0.md`. **BREAKING** items:
+   - Foundry v14 only.
+   - The 2.x model IDs are replaced by current ones (automatic migration).
+   - API keys are now per provider (and per GM device, if the client scope is chosen).
+   - A GM must be online for NPCs to answer.
+   - `minNewTokens` is removed; the prefix becomes the reply mode.
+   - `talk` is documented as requiring the Talking Actors module.
+
+   New items: Anthropic Claude support; no external CDN anymore.
+
+5. Run `check_localizations_consistency.sh` (new keys in `en.json` and `de.json`), update
+   the README screenshots (the sheet changes visually), and update the model list section
+   of the README.
+6. Manual smoke test in Foundry v14:
+   - Player and GM, each reply mode.
+   - `talk` once with Talking Actors active and once with it inactive (fallback plus
+     warning).
+   - The context menu, clearing conversations, and the sheet.
+   - A 2.x world upgraded to 3.0.0.
+   - One real call each to Anthropic, OpenAI and Gemini.
+7. `foundry_scripts/release.sh`, then `--release`.
+
+---
+
+## Routine after the revival (what "easy to update" looks like)
+
+```bash
+./foundry_scripts/update.sh # Node + Foundry pins from the local install, npm update with cooldown, lists majors
+npm test                    # offline, deterministic, about 1 s
+npm run test:live           # optional: models still exist and answer
+```
+
+- Dependabot opens grouped PRs (with a cooldown) for npm and GitHub Actions; CI is a
+  single fast job.
+- When Foundry moves to a new generation: point `FOUNDRY_LOCAL_INSTALLATION_PATH` at the
+  new install and run `update.sh` (it moves `.nvmrc` and the Handlebars/jQuery pins), adjust
+  `engines`/`devEngines` to the new Node range, and run
+  `scripts/check-foundry-api.sh <new install>`.
+- Model churn: the weekly `models-exist` run fails as soon as a curated model ID
+  disappears. Fix it by editing one table in `models.js` and one migration entry.

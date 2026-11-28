@@ -1,81 +1,85 @@
-import { loadExternalModule } from './shared.js';
-import { getModelType } from './models.js';
+import { loadExternalModule } from "./shared.js";
+import { getModelType } from "./models.js";
 
 function getOpenAiApiParameters(generationParameters) {
-    const model = generationParameters.model;
-    if (!model) {
-        return;
-    }
-    const modelType = getModelType(model);
-    if (!modelType) {
-        return;
-    }
+  const model = generationParameters.model;
+  if (!model) {
+    return;
+  }
+  const modelType = getModelType(model);
+  if (!modelType) {
+    return;
+  }
 
-    let baseUrl;
-    if (modelType === 'openai') {
-        baseUrl = 'https://api.openai.com/v1';
-    } else if (modelType === 'google') {
-        baseUrl = 'https://generativelanguage.googleapis.com/v1beta/openai/';
-    } else if (modelType === 'custom') {
-        if (!generationParameters.apiKey) {
-            generationParameters.apiKey = "Some arbitrary API key needs to be provided.";
-        }
-    } else {
-        return;
+  let baseUrl;
+  if (modelType === "openai") {
+    baseUrl = "https://api.openai.com/v1";
+  } else if (modelType === "google") {
+    baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai/";
+  } else if (modelType === "custom") {
+    if (!generationParameters.apiKey) {
+      generationParameters.apiKey =
+        "Some arbitrary API key needs to be provided.";
     }
+  } else {
+    return;
+  }
 
-    if (generationParameters.baseUrl) {
-        baseUrl = generationParameters.baseUrl;
-    }
+  if (generationParameters.baseUrl) {
+    baseUrl = generationParameters.baseUrl;
+  }
 
-    if (!baseUrl) {
-        const errorMessage = game.i18n.localize("unkenny.llm.noUrl");
-        ui.notifications.error(errorMessage);
-        return;
-    }
+  if (!baseUrl) {
+    const errorMessage = game.i18n.localize("unkenny.llm.noUrl");
+    ui.notifications.error(errorMessage);
+    return;
+  }
 
-    return {
-        baseURL: baseUrl,
-        apiKey: generationParameters.apiKey,
-        dangerouslyAllowBrowser: true,
-    };
+  return {
+    baseURL: baseUrl,
+    apiKey: generationParameters.apiKey,
+    dangerouslyAllowBrowser: true,
+  };
 }
 
 async function getResponseFromOpenAI(parameters, messages) {
-    const OpenAIModule = await loadExternalModule('openai');
-    if (!OpenAIModule) {
-        return;
-    }
-    const OpenAi = OpenAIModule.default;
+  const OpenAIModule = await loadExternalModule("openai");
+  if (!OpenAIModule) {
+    return;
+  }
+  const OpenAi = OpenAIModule.default;
 
-    const apiParameters = getOpenAiApiParameters(parameters);
-    if (!apiParameters) {
-        return;
-    }
-    const openai = new OpenAi(apiParameters);
+  const apiParameters = getOpenAiApiParameters(parameters);
+  if (!apiParameters) {
+    return;
+  }
+  const openai = new OpenAi(apiParameters);
 
-    let input_parameters = {
-        model: parameters.model,
-        messages: messages,
-        max_tokens: parameters.maxNewTokens,
-        temperature: parameters.temperature,
+  let input_parameters = {
+    model: parameters.model,
+    messages: messages,
+    max_tokens: parameters.maxNewTokens,
+    temperature: parameters.temperature,
+  };
+  const modelType = getModelType(parameters.model);
+  if (modelType != "google") {
+    // Google does not fully support the OpenAI API specification.
+    input_parameters = {
+      ...input_parameters,
+      frequency_penalty: parameters.repetitionPenalty,
     };
-    const modelType = getModelType(parameters.model);
-    if (modelType != 'google') {
-        // Google does not fully support the OpenAI API specification.
-        input_parameters = {
-            ...input_parameters,
-            frequency_penalty: parameters.repetitionPenalty
-        };
-    }
-    try {
-        const chatCompletion = await openai.chat.completions.create(input_parameters);
-        return chatCompletion['choices'][0]['message']['content'];
-    } catch (error) {
-        const errorMessage = game.i18n.format('unkenny.llm.openAiError', { error: error });
-        ui.notifications.error(errorMessage);
-        return;
-    }
+  }
+  try {
+    const chatCompletion =
+      await openai.chat.completions.create(input_parameters);
+    return chatCompletion["choices"][0]["message"]["content"];
+  } catch (error) {
+    const errorMessage = game.i18n.format("unkenny.llm.openAiError", {
+      error: error,
+    });
+    ui.notifications.error(errorMessage);
+    return;
+  }
 }
 
 export { getResponseFromOpenAI };
