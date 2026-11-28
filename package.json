@@ -47,7 +47,7 @@
     "eslint": "^10.15.0",
     "globals": "^17.14.0",
     "handlebars": "4.7.9",
-    "i18next": "^25.10.10",
+    "i18next": "^26.3.4",
     "i18next-fs-backend": "^2.7.3",
     "jquery": "3.7.1",
     "jsdom": "^28.1.0",
