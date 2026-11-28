@@ -97,8 +97,29 @@ version check, the pins for Foundry-shipped packages, and `format.sh` / `lint.sh
   foundry_scripts, and needs a fake Foundry `package.json` fixture plus
   `FOUNDRY_LOCAL_INSTALLATION_PATH` to work now.
 - AssetAuditor: update the submodule there too, delete its `pnpm-lock.yaml`.
+- `setup.sh` detects nvm with `command -v nvm`, which fails in a non-interactive shell where
+  nvm is not loaded yet, so it re-runs the nvm installer every time. Source
+  `$NVM_DIR/nvm.sh` first, as `update.sh` does.
+- A `node_modules` left over from pnpm (it contains `node_modules/.pnpm`) makes
+  `npm install` crash with `Cannot read properties of null (reading 'matches')`. `setup.sh`
+  could delete `node_modules` when it finds `.pnpm` in it. AssetAuditor will hit this too.
 
-## Phase 1: tooling in UnKenny (one session, no behaviour change)
+## Phase 1: tooling in UnKenny (done)
+
+Outcome: commits `f9bc25b` (npm, `.nvmrc`, lockfile, `package.json`), `f80d291` (Prettier)
+and `03ba5d3` (CI, Dependabot, Ollama removal). Deviations from the steps below:
+
+- The committed `package-lock.json` was out of sync with `package.json`, so it was deleted and
+  regenerated from scratch, and `node_modules` (pnpm layout) was deleted as well.
+- `.prettierrc.json` (a symlink into `foundry_scripts`) is committed too, because the CI
+  format check needs it.
+- `actions/checkout` was also bumped (to v7) in the TODO and consistency workflows.
+- `.vscode/launch.json` lost "Run all tests" as well; without the local part it equalled
+  "Run remote model tests".
+- `scripts/test.sh` now runs `npm test` instead of `test:coverage`.
+- Left over: `npm ci` still prints one deprecation warning (`glob@10`, from mocha/c8), and
+  `npm audit` reports findings in the same test-only packages plus `handlebars` 4.7.9 (the
+  version Foundry ships). Both disappear with Phase 2.
 
 1. Add `FOUNDRY_LOCAL_INSTALLATION_PATH=~/foundryvtt_v14` to `.env` (it is not there yet),
    then run `foundry_scripts/setup.sh`. It removes the `pnpm-workspace.yaml` symlink, writes
