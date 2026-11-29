@@ -30,11 +30,11 @@ async function actorHasAlias(actor, alias) {
 }
 
 async function findAdressedActor(message) {
-  let alias = findAdressedAlias(message);
+  const alias = findAdressedAlias(message);
   if (!alias) {
     return null;
   }
-  let actor = await findActorWithAlias(alias);
+  const actor = await findActorWithAlias(alias);
   if (!actor) {
     const errorMessage = game.i18n.format(
       "unkenny.chatMessage.actorAliasNotFound",
@@ -48,7 +48,7 @@ async function findAdressedActor(message) {
 
 async function findActorWithAlias(alias) {
   const actorsWithAlias = [];
-  for (let actor of game.actors) {
+  for (const actor of game.actors) {
     if (await actorHasAlias(actor, alias)) {
       actorsWithAlias.push(actor);
     }

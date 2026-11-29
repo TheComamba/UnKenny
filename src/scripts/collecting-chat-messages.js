@@ -35,7 +35,7 @@ async function messagesOrganisedForTemplate(
     return [];
   }
 
-  let messages = [];
+  const messages = [];
   messages.push({
     role: "system",
     content: preamble,
@@ -120,7 +120,7 @@ function overwriteChatMessage() {
 
     /** @override */
     async _preCreate(data, options, user) {
-      let actor = await findAdressedActor(data.content);
+      const actor = await findAdressedActor(data.content);
       if (actor) {
         smuggleConversationWithFlagIntoSource(this._source, actor.id);
         triggerResponse(actor, this._source.content);

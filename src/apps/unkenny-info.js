@@ -1,6 +1,6 @@
 class UnKennyInfo extends Dialog {
   constructor(text) {
-    let params = {
+    const params = {
       title: game.i18n.localize("unkenny.info.title"),
       content: `<p>${text}</p><p>${game.i18n.localize("unkenny.info.message")}</p>`,
       buttons: {},

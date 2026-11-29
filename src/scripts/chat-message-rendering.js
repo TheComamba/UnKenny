@@ -1,7 +1,7 @@
 import { getConversationWithFlagSync } from "./collecting-chat-messages.js";
 
 function getNameOfActor(id) {
-  for (let actor of game.actors) {
+  for (const actor of game.actors) {
     if (actor.id === id) {
       return actor.name;
     }
@@ -29,13 +29,13 @@ function adjustHtml(message, html) {
     return;
   }
 
-  let unkennyMarker = `
+  const unkennyMarker = `
       <p style="opacity: 0.5; font-size: 10px;">
         ${game.i18n.format("unkenny.chatMessage.marker", { audience: audience })}
       </p>
     `;
 
-  let messageContent = html.find(".message-content");
+  const messageContent = html.find(".message-content");
   if (messageContent) {
     messageContent.prepend(unkennyMarker);
   }

@@ -44,7 +44,7 @@ function setupHooks() {
     });
   });
 
-  Hooks.on("renderChatLog", (app, html, data) => {
+  Hooks.on("renderChatLog", (app, html) => {
     const label = game.i18n.localize("unkenny.chatLog.clearConversations");
     const buttonHtml = `
     <a aria-label="${label}" role="button" class="clear-unkenniness" data-tooltip="${label}">
@@ -67,7 +67,7 @@ function setupHooks() {
     });
   });
 
-  Hooks.on("renderChatMessage", function (message, html, data) {
+  Hooks.on("renderChatMessage", function (message, html) {
     adjustHtml(message, html);
   });
 

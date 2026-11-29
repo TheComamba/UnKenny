@@ -49,9 +49,9 @@ async function getGenerationParameters(actor) {
   if (!actor) {
     return;
   }
-  let params = {};
+  const params = {};
   params.actorName = actor.name;
-  for (let key in llmParametersAndDefaults()) {
+  for (const key in llmParametersAndDefaults()) {
     const param = await getGenerationParameter(actor, key);
     if (param == null) {
       return null;

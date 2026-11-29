@@ -27,7 +27,7 @@ class UnKennySheet extends DocumentSheet {
 
   initModels() {
     const modelsEntries = Object.entries(getModelToTextMap());
-    let modelArray = modelsEntries.map(([model, text]) => ({
+    const modelArray = modelsEntries.map(([model, text]) => ({
       model: model,
       text: text,
     }));
@@ -46,7 +46,7 @@ class UnKennySheet extends DocumentSheet {
     this.context.preamble =
       (await this.object.getFlag("unkenny", "preamble")) || "";
 
-    let currentModel = await this.object.getFlag("unkenny", "model");
+    const currentModel = await this.object.getFlag("unkenny", "model");
     this.setContextModel(currentModel);
 
     this.context.customModel =
@@ -60,26 +60,26 @@ class UnKennySheet extends DocumentSheet {
       "maxNewTokens",
     );
 
-    let currentPrefix =
+    const currentPrefix =
       (await this.object.getFlag("unkenny", "prefix")) || "none";
     this.setContextPrefix(currentPrefix);
   }
 
   async _onChangeInput(event) {
     await super._onChangeInput(event);
-    if (event.target.name == "model") {
-      let model = event.target.value;
+    if (event.target.name === "model") {
+      const model = event.target.value;
       this.setContextModel(model);
     }
-    if (event.target.name == "prefix") {
-      let prefix = event.target.value;
+    if (event.target.name === "prefix") {
+      const prefix = event.target.value;
       this.setContextPrefix(prefix);
     }
   }
 
   setContextModel(model) {
     this.context.models.forEach((m) => {
-      if (m.model == model) {
+      if (m.model === model) {
         m.isSelected = true;
       } else {
         m.isSelected = false;
@@ -89,7 +89,7 @@ class UnKennySheet extends DocumentSheet {
 
   setContextPrefix(prefix) {
     this.context.prefixes.forEach((p) => {
-      if (p.key == prefix) {
+      if (p.key === prefix) {
         p.isSelected = true;
       } else {
         p.isSelected = false;
@@ -104,7 +104,7 @@ class UnKennySheet extends DocumentSheet {
     await this.updateFlag(formData, "customModel");
     await this.updateFlag(formData, "minNewTokens");
     await this.updateFlag(formData, "maxNewTokens");
-    if (formData.prefix == "none") {
+    if (formData.prefix === "none") {
       await this.object.unsetFlag("unkenny", "prefix");
     } else {
       await this.updateFlag(formData, "prefix");

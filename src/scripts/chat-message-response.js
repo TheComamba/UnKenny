@@ -22,16 +22,16 @@ async function triggerResponse(actor, request) {
     ui.notifications.error(errorMessage);
     return;
   }
-  let name = actor.name;
-  let alias = await actor.getFlag("unkenny", "alias");
+  const name = actor.name;
+  const alias = await actor.getFlag("unkenny", "alias");
   request = replaceAlias(request, alias, name);
 
-  let parameters = await getGenerationParameters(actor);
+  const parameters = await getGenerationParameters(actor);
   if (!parameters) {
     return;
   }
 
-  let response = await generateResponse(actor, request, parameters);
+  const response = await generateResponse(actor, request, parameters);
 
   if (response) {
     await respond(response, parameters, actor);
@@ -49,7 +49,7 @@ async function respond(response, parameters, actor) {
 async function postResponse(response, actor) {
   response = response.replace(/\n/g, "<br>");
 
-  let chatData = {
+  const chatData = {
     speaker: {
       actor: actor.id,
       alias: actor.name,
@@ -61,7 +61,7 @@ async function postResponse(response, actor) {
 }
 
 function processUnKennyResponse(message) {
-  let source = message._source;
+  const source = message._source;
   if (source.content.includes(unkennyResponseFlag)) {
     const [content, jsonString] = source.content.split(unkennyResponseFlag);
     let chatDataJson;
@@ -76,7 +76,7 @@ function processUnKennyResponse(message) {
       return;
     }
     source.content = content;
-    for (let key in chatDataJson) {
+    for (const key in chatDataJson) {
       source[key] = chatDataJson[key] ?? source[key];
     }
     const actorId = source.speaker.actor;
