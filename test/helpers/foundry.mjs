@@ -732,6 +732,7 @@ export function reset() {
   );
   globalThis.window = dom.window;
   globalThis.document = dom.window.document;
+  globalThis.DOMParser = dom.window.DOMParser;
   globalThis.$ = jquery(dom.window);
 
   env.notifications = [];

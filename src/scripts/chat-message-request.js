@@ -1,3 +1,11 @@
+import {
+  CONVERSATION_FLAG,
+  REQUESTER_FLAG,
+  RESPONSE_FLAG,
+  isResponse,
+} from "./collecting-chat-messages.js";
+import { claimPendingTalkReply } from "./chat-message-response.js";
+
 function findAdressedAlias(message) {
   if (!message || typeof message !== "string") {
     return null;
@@ -7,7 +15,7 @@ function findAdressedAlias(message) {
   return match ? match[1].toLowerCase() : null;
 }
 
-async function actorHasAlias(actor, alias) {
+function actorHasAlias(actor, alias) {
   if (
     typeof alias !== "string" ||
     typeof actor !== "object" ||
@@ -22,20 +30,17 @@ async function actorHasAlias(actor, alias) {
   }
 
   const lowerCaseAlias = alias.toLowerCase();
-  const actorAlias = (
-    (await actor.getFlag("unkenny", "alias")) ?? ""
-  ).toLowerCase();
+  const actorAlias = (actor.getFlag("unkenny", "alias") ?? "").toLowerCase();
 
   return actorAlias === lowerCaseAlias;
 }
 
-async function findAdressedActor(message) {
+function findAdressedActor(message) {
   const alias = findAdressedAlias(message);
   if (!alias) {
     return null;
   }
-  const actor = await findActorWithAlias(alias);
-  if (!actor) {
+  if (!findActorsWithAlias(alias).length) {
     const errorMessage = game.i18n.format(
       "unkenny.chatMessage.actorAliasNotFound",
       { alias: alias },
@@ -43,16 +48,16 @@ async function findAdressedActor(message) {
     ui.notifications.error(errorMessage);
     return null;
   }
-  return actor;
+  return findActorWithAlias(alias);
 }
 
-async function findActorWithAlias(alias) {
-  const actorsWithAlias = [];
-  for (const actor of game.actors) {
-    if (await actorHasAlias(actor, alias)) {
-      actorsWithAlias.push(actor);
-    }
-  }
+function findActorsWithAlias(alias) {
+  return game.actors.filter((actor) => actorHasAlias(actor, alias));
+}
+
+/** The one actor with `alias`, or null. Several actors with the alias are reported as an error. */
+function findActorWithAlias(alias) {
+  const actorsWithAlias = findActorsWithAlias(alias);
   if (actorsWithAlias.length === 0) {
     return null;
   } else if (actorsWithAlias.length === 1) {
@@ -68,9 +73,48 @@ async function findActorWithAlias(alias) {
   }
 }
 
+/**
+ * The `preCreateChatMessage` hook, on the client that creates the message. Foundry does not await hooks, so
+ * everything here is synchronous. It flags a message that addresses an UnKenny actor ("@alias ..."), and a
+ * Talking Actors message that carries a reply (see `postResponse`). The reply itself is triggered by the
+ * `createChatMessage` hook on the active GM's client, once the message is stored.
+ */
+function onPreCreateChatMessage(message, _data, _options, _userId) {
+  if (isResponse(message)) {
+    return;
+  }
+  const pendingReply = claimPendingTalkReply(message);
+  if (pendingReply) {
+    message.updateSource({
+      flags: {
+        unkenny: {
+          [CONVERSATION_FLAG]: pendingReply.actorId,
+          [RESPONSE_FLAG]: true,
+          [REQUESTER_FLAG]: pendingReply.requesterId,
+        },
+      },
+    });
+    return;
+  }
+
+  const actor = findAdressedActor(message.content);
+  if (!actor) {
+    return;
+  }
+  message.updateSource({
+    flags: { unkenny: { [CONVERSATION_FLAG]: actor.id } },
+  });
+  if (!game.users.activeGM) {
+    ui.notifications.warn(
+      game.i18n.format("unkenny.chatMessage.noActiveGm", { name: actor.name }),
+    );
+  }
+}
+
 export {
   actorHasAlias,
   findActorWithAlias,
   findAdressedActor,
   findAdressedAlias,
+  onPreCreateChatMessage,
 };

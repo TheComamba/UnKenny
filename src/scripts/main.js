@@ -1,13 +1,14 @@
 import { UnKennySheet } from "../apps/unkenny-sheet.js";
 import {
   getConversationWithFlagSync,
-  overwriteChatMessage,
   removeAllMessagesFromUnKennyConversation,
   removeMessageFromUnKennyConversation,
 } from "./collecting-chat-messages.js";
 import { registerGameParameters } from "./settings.js";
 import { adjustHtml } from "./chat-message-rendering.js";
 import { confirmationDialog } from "../apps/confirmation-dialogue.js";
+import { onPreCreateChatMessage } from "./chat-message-request.js";
+import { onCreateChatMessage } from "./chat-message-response.js";
 
 // CONFIG.debug.hooks = true;
 
@@ -15,22 +16,12 @@ const UNKENNY_ICON = "fas fa-microchip";
 const REMOVE_FROM_CONVERSATION = '<i class="fas fa-comment-slash"></i>';
 
 function setupHooks() {
-  Hooks.once("init", function () {
-    // When Foundry loads ChatMessages from the database, it needs to initialise them with out class.
-    // Otherwise, the instanceof check when modifying a message will sporadically fail.
-    // This is the reason for this early overwrite.
-    overwriteChatMessage();
-  });
-
   // Not on init: Foundry loads the translations after init, and the model choices are localized text.
   Hooks.once("i18nInit", registerGameParameters);
 
-  Hooks.once("setup", function () {
-    // In case other modules overwrite the ChatMessage class as well, but do not inherit from the current class,
-    // we need to overwrite it again after all modules have been set up.
-    // This is the reason for this late overwrite.
-    overwriteChatMessage();
-  });
+  // Document hooks instead of a ChatMessage subclass: other modules may replace the class as well.
+  Hooks.on("preCreateChatMessage", onPreCreateChatMessage);
+  Hooks.on("createChatMessage", onCreateChatMessage);
 
   Hooks.on("getActorSheetHeaderButtons", function (sheet, buttons) {
     const label = game.i18n.localize("unkenny.sheet.title");
