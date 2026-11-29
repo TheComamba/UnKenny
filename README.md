@@ -54,7 +54,7 @@ Provide the following two inputs:
 - **Alias**: An UnKenny alias to refer to the actor in chat messages. Only alphanumeric characters and underscores are allowed here.
 - **Preamble**: This is a short description of what the character needs to know about themselves.
 
-You may also overwrite any global settings for this actor only. If for example you want to have a particularly repetitive character, you could set the Repetition penalty to a negative value. However, most effects can also be achieved by accurately describing the character in the preamble.
+You may also overwrite some global settings for this actor only, for example the model. How the character talks is best shaped by describing it in the preamble.
 
 ![UnKenny Sheet](img/unkenny_sheet.png)
 
@@ -93,7 +93,7 @@ npm ci
 npm test
 ```
 
-`npm test` is offline and needs no API key: the tests talk to a local fake of the provider APIs (`test/helpers/llm-server.mjs`). `npm run test:live` (or `scripts/test.sh --live`) checks the real providers: it asserts that every curated model ID still exists, which costs nothing, and skips each provider without an API key. The keys are read from the environment or from a `.env` file in the repository root (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`). With `LIVE_GENERATION=true` it also asks every curated model for one short reply, which costs a little money. The same checks run weekly on GitHub (`.github/workflows/live.yml`).
+`npm test` is offline and needs no API key: the tests talk to a local fake of the provider APIs (`test/helpers/llm-server.mjs`). `npm run test:live` (or `scripts/test.sh --live`) checks the real providers: it asserts that every curated model ID still exists, which costs nothing, and skips each provider without an API key. The keys are read from the environment or from a `.env` file in the repository root (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `MISTRAL_API_KEY`). With `LIVE_GENERATION=true` it also asks every curated model (every provider and tier) for one short reply, which costs a little money. The same checks run weekly on GitHub (`.github/workflows/live.yml`).
 
 `scripts/check-foundry-api.sh <foundry installation>` checks that the hooks and APIs UnKenny uses still exist in a local Foundry installation. Run it when Foundry updates.
 

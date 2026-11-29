@@ -6,16 +6,16 @@ Written 2026-11-28 from an analysis of this repository, `~/git/AssetAuditor`, th
 
 Decisions already taken:
 
-| Topic             | Decision                                                                                                                                                                                                                                                      |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Package manager   | **npm everywhere**, because npm now has a release-age cooldown (`min-release-age`, in days). `foundry_scripts` already made the switch (submodule at `228ecb1`); UnKenny still has to drop `pnpm-lock.yaml`.                                                  |
-| Node version      | Pinned by `foundry_scripts`: `setup.sh`/`update.sh` write the exact minimum Node version of the local Foundry installation (`FOUNDRY_LOCAL_INSTALLATION_PATH` in `.env`) into `.nvmrc` and refuse an npm older than 11.10.0.                                  |
-| LLM client        | **Drop the `openai` SDK.** Call the HTTP APIs with plain `fetch`.                                                                                                                                                                                             |
-| Who calls the LLM | **The active GM's client** (`game.users.activeGM`) generates and posts every reply.                                                                                                                                                                           |
-| Providers         | **OpenAI, Anthropic and Google Gemini**, plus the existing generic "custom model + base URL" (any OpenAI-compatible endpoint). Gemini is called through Google's OpenAI-compatible endpoint, so it shares the OpenAI adapter and needs no adapter of its own. |
-| Ollama            | **Removed completely**: `scripts/local_model.sh`, the "local" test mode, `RUN_LOCAL_TESTS`, the `llama3.2` test model, the VS Code launch configurations and every documentation mention.                                                                     |
-| Foundry versions  | **Exactly v14**: `"minimum": "14"`, `"verified": "14"`, `"maximum": "14"`.                                                                                                                                                                                    |
-| `/talk`           | The `talk` prefix belongs to the third-party module **Talking Actors** (`acd-talking-actors`, https://github.com/acd-jake/acd-talking-actors), not to Foundry core. It is kept as an option and documented as an optional integration with that module.       |
+| Topic             | Decision                                                                                                                                                                                                                                                                                                                                                                                          |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Package manager   | **npm everywhere**, because npm now has a release-age cooldown (`min-release-age`, in days). `foundry_scripts` already made the switch (submodule at `228ecb1`); UnKenny still has to drop `pnpm-lock.yaml`.                                                                                                                                                                                      |
+| Node version      | Pinned by `foundry_scripts`: `setup.sh`/`update.sh` write the exact minimum Node version of the local Foundry installation (`FOUNDRY_LOCAL_INSTALLATION_PATH` in `.env`) into `.nvmrc` and refuse an npm older than 11.10.0.                                                                                                                                                                      |
+| LLM client        | **Drop the `openai` SDK.** Call the HTTP APIs with plain `fetch`.                                                                                                                                                                                                                                                                                                                                 |
+| Who calls the LLM | **The active GM's client** (`game.users.activeGM`) generates and posts every reply.                                                                                                                                                                                                                                                                                                               |
+| Providers         | **OpenAI, Anthropic, Google Gemini and Mistral**, plus the existing generic "custom model + base URL" (any OpenAI-compatible endpoint). Gemini is called through Google's OpenAI-compatible endpoint and Mistral through its own chat completions endpoint, which follows OpenAI's, so both share the OpenAI adapter. Settings store a provider and a tier (low, medium, high), never a model ID. |
+| Ollama            | **Removed completely**: `scripts/local_model.sh`, the "local" test mode, `RUN_LOCAL_TESTS`, the `llama3.2` test model, the VS Code launch configurations and every documentation mention.                                                                                                                                                                                                         |
+| Foundry versions  | **Exactly v14**: `"minimum": "14"`, `"verified": "14"`, `"maximum": "14"`.                                                                                                                                                                                                                                                                                                                        |
+| `/talk`           | The `talk` prefix belongs to the third-party module **Talking Actors** (`acd-talking-actors`, https://github.com/acd-jake/acd-talking-actors), not to Foundry core. It is kept as an option and documented as an optional integration with that module.                                                                                                                                           |
 
 Each phase below is sized for one session, ends with green tests, and can be its own PR.
 Phases 0–2 are the maintainability work; 3–6 are the architecture rework; 7 is the release.
@@ -78,7 +78,7 @@ Phases 0–2 are the maintainability work; 3–6 are the architecture rework; 7 
 | I   | Flags are written with about 10 separate `setFlag`/`unsetFlag` calls on save, and read with `await getFlag(...)` everywhere.                                                                                        | 10 database round-trips and re-renders per save. `getFlag` is synchronous, so the `async` spreads needlessly; that is why alias lookup cannot run inside a synchronous `preCreate` hook.                                                                                                                                                                                                                              | A single `actor.update({flags: {unkenny: {...}}})`, using `_del` (v14 `ForcedDeletion`; the `-=` key syntax is deprecated in v14) for cleared values. Make flag reads synchronous.                                                                                                                                                |
 | J   | The `model` setting's `choices` are computed once at `init` from `customModel`.                                                                                                                                     | Changing the custom model only appears after a reload, and nothing tells the user.                                                                                                                                                                                                                                                                                                                                    | `requiresReload: true` on `customModel`, or build the choices lazily.                                                                                                                                                                                                                                                             |
 | K   | `minNewTokens` setting and actor flag.                                                                                                                                                                              | It is never sent to any API.                                                                                                                                                                                                                                                                                                                                                                                          | Remove it (3.0.0 is breaking anyway).                                                                                                                                                                                                                                                                                             |
-| L   | `temperature` / `frequency_penalty` / `max_tokens` are sent to every model.                                                                                                                                         | Current reasoning models reject or ignore these. OpenAI GPT-5-family wants `max_completion_tokens` and rejects non-default `temperature`. Anthropic's current models return a 400 for `temperature`. Thinking tokens can use up a 250-token budget and leave an empty reply.                                                                                                                                          | A per-model capability table (see Phase 3).                                                                                                                                                                                                                                                                                       |
+| L   | `temperature` / `frequency_penalty` / `max_tokens` are sent to every model.                                                                                                                                         | Current reasoning models reject or ignore these. OpenAI GPT-5-family wants `max_completion_tokens` and rejects non-default `temperature`. Anthropic's current models return a 400 for `temperature`. Thinking tokens can use up a 250-token budget and leave an empty reply.                                                                                                                                          | Send neither, and always each model's lowest reasoning effort, from a small per-model table (see Phase 3).                                                                                                                                                                                                                        |
 | M   | The LLM's reply is inserted as HTML (newlines become `<br>`).                                                                                                                                                       | Players can prompt-inject markup into a message every client renders.                                                                                                                                                                                                                                                                                                                                                 | Escape the reply text, then convert newlines.                                                                                                                                                                                                                                                                                     |
 | N   | The world-scoped `apiKey` setting.                                                                                                                                                                                  | World settings reach every client, so every player can read the key. Generation on the GM's client is what makes the fix possible.                                                                                                                                                                                                                                                                                    | See Phase 6.                                                                                                                                                                                                                                                                                                                      |
 
@@ -246,7 +246,71 @@ lines (95.7 % branches, 84.6 % functions) to 99.3 % (96.5 %, 98.7 %). Deviations
 runtime `dependencies` is empty, and coverage is at least the current
 level.
 
-## Phase 3: LLM layer without SDK, plus the model update (one session)
+## Phase 3: LLM layer without SDK, plus the model update (done)
+
+Outcome: 142 offline tests; coverage 99.7 % of lines, 96.9 % of branches, 99.0 % of functions. The `openai`
+package, the CDN import and the test resolve hook for it are gone. Deviations and discoveries:
+
+- **Curated models** (verified 2026-11-29 with the new `scripts/list-models.sh`):
+  Anthropic `claude-haiku-5-5`, `claude-sonnet-5-5`; OpenAI `gpt-6-luna` (small), `gpt-6.1-terra` (medium),
+  `gpt-6.2-sol` (large); Gemini `gemini-4-argon` (small), `gemini-4-neon` (medium), `gemini-4-carbon` (large).
+  Suggested successors for the Phase 6 migration: `gpt-4.1-nano` → `gpt-6-luna`, `gpt-4.1-mini` and `gpt-4o` →
+  `gpt-6.1-terra`, `gemini-2.5-flash-lite` → `gemini-4-argon`.
+- **Spike** (item 1): done with hand-made CORS preflights (`OPTIONS` with an `Origin` header) instead of a
+  browser console. All three endpoints allow the headers UnKenny sends. The real Anthropic response carries
+  `access-control-allow-origin: *` with `anthropic-dangerous-direct-browser-access: true`. Confirm once from
+  inside Foundry during the Phase 7 smoke test.
+- **Temperature, repetition penalty and configurable reasoning effort were dropped** after Phase 3 had
+  built them. `scripts/probe-models.sh` (new) showed that luna and terra accept
+  `temperature`/`frequency_penalty` only at `reasoning_effort: "none"`, sol never, Anthropic never, and
+  Gemini has no `frequency_penalty`. Supporting the two knobs would have needed effort-dependent greying out
+  in the sheet and the settings, plus warnings, for a small effect on NPC chat. So UnKenny now sends neither,
+  and always sends each model's **lowest** reasoning effort. Thinking tokens would otherwise use up the
+  reply's budget (finding L). The model table is `{id, label, provider, tokenParam, reasoningEffort}`, where
+  `reasoningEffort` is that lowest value (`null` sends none; custom models get `null`). The `temperature`
+  and `repetitionPenalty` settings, sheet fields and translation strings are gone. Phase 6 removes the old
+  values. All three OpenAI models require `max_completion_tokens`.
+- `extraBody` was dropped from the table: no curated model needs it.
+- **Gemini was only partly verified** (resolved later, see below). The Google key in `.env` gets HTTP 429 (no quota) for every `gemini-4-*`
+  generation. The free request validation showed that the endpoint knows the efforts
+  `none, minimal, low, medium, high, xhigh`. Per model, the table uses the conservative `"low"`. Once the key
+  has quota, run `scripts/probe-models.sh google gemini-4-argon gemini-4-neon gemini-4-carbon` and
+  `LIVE_GENERATION=true npm run test:live`, then adjust the `GOOGLE` entry in `models.js`.
+- Live generation through the new code passes for all three OpenAI and both Anthropic models.
+- **Provider and tier instead of model IDs** (added after Phase 3, 2026-11-29). The `model` setting and actor
+  flag store a choice such as `"anthropic:low"` (tiers `low`, `medium`, `high`), or `"custom"` for the model
+  named in `customModel`. `models.js` maps each choice to the current model ID, so replacing a retired model
+  (Claude Haiku 5.5 → a later Haiku) is an edit of the table and no breaking change. An unknown choice, such
+  as a 2.x model ID, gives an error notification instead of being treated as a custom model. The custom
+  option is always offered and its label no longer contains the model name, so changing `customModel` no
+  longer needs a reload (finding J). Model labels drop the provider prefix ("Claude Haiku 5.5"); the
+  dropdown shows "Anthropic: Low (Claude Haiku 5.5)".
+- **Tiers** (verified 2026-11-29): Anthropic `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5`
+  (new); OpenAI luna, terra, sol; Gemini argon, neon, carbon; **Mistral** (new) `mistral-small-2603`,
+  `mistral-medium-2604`, `mistral-large-4-0`. Opus accepts the effort `low`. Mistral Small and Medium accept
+  only `none` and `high`, Large 4 only `low`, `medium` and `high`. Mistral's CORS preflight allows any origin
+  with `Authorization` and `Content-Type`.
+- Mistral's reasoning models answer with `content` as a list of parts (`thinking`, then `text`); the OpenAI
+  adapter joins the text parts. Mistral errors look like `{object: "error", message}`, where `message` is an
+  object for validation errors.
+- **Gemini is now verified**: the key has quota. All three models accept `reasoning_effort: "none"`, which
+  replaced the conservative `"low"`. Live generation passes for all twelve models.
+- `scripts/probe-models.sh` now covers all four providers (Anthropic through its Messages API) and, without
+  arguments, probes every curated model; `list-models.sh` and the live tests include Mistral
+  (`MISTRAL_API_KEY`, also a secret of the live workflow).
+- Still one `apiKey` for every provider until Phase 6. A curated model without a key now gets a notification
+  ("No API key set for …") instead of a thrown error. A custom model without a key gets no `Authorization`
+  header, where 2.x sent a placeholder key.
+- `baseUrl` still overrides the URL of the curated providers too, as in 2.x; the tests rely on it to reach the
+  fake server. Phase 6 should limit it to custom models. Otherwise a world `baseUrl` meant for a custom
+  endpoint also redirects Claude, GPT and Gemini requests, together with their keys.
+- A reply cut off at the token limit now gives a warning. If it is empty (all tokens went to reasoning), the
+  warning suggests raising the limit. A refusal gives an error and posts nothing.
+- Retries wait for `retry-after` (capped at 10 s), or 1 s if that header is missing. The fake server can send
+  the header (`{status, retryAfter}`) and refusals (`{refusal: true}`).
+
+The steps below are the plan as written. Steps 4, 5 and 8 were later reduced as described above: no sampling
+parameters, no effort mapping, no dropped-parameter warnings.
 
 1. **Spike first (30 min, by hand from a browser console in a running Foundry):**
    - Can `fetch("https://api.anthropic.com/v1/messages")` be called from the browser with
@@ -265,35 +329,62 @@ level.
    - `max_tokens` is required.
    - **Never send `temperature`, `top_p` or `top_k`.** API version `2026-10-21` returns a
      400 for them on every model.
-   - Set `output_config: {effort: "low"}` for NPC chat; on Claude Haiku 5.5 the default is
-     `medium`.
+   - Send the configured reasoning effort (item 4) as `output_config: {effort}`. Always
+     send it: on Claude Haiku 5.5 the API default is `medium`, but UnKenny's default is
+     the lowest level.
    - Read the text from the `content` blocks where `type === "text"`, and check
      `stop_reason`: handle `max_tokens` and `refusal` with a clear notification.
    - Consecutive messages with the same role are allowed (the API merges them), so the
      message history needs no reshaping.
 4. `src/scripts/models.js` becomes a capability table. Each entry has `{id, label, provider,
-tokenParam, supportsTemperature, supportsFrequencyPenalty, extraBody}`. Custom models
-   get the permissive defaults (every parameter is sent).
+tokenParam, supportsTemperature, supportsFrequencyPenalty, effortLevels, extraBody}`.
+   Custom models get the permissive defaults (every parameter is sent).
+   - `effortLevels` is the ordered list of reasoning-effort values the model accepts, in
+     the provider's own spelling (for example `["low", "medium", "high"]` for Anthropic,
+     `["minimal", "low", "medium", "high"]` for an OpenAI reasoning model), or `null` for
+     a model without reasoning. The request code sends it as `output_config.effort`
+     (Anthropic) or `reasoning_effort` (OpenAI, Gemini, custom).
+   - **Reasoning effort is a modifiable parameter**, like `temperature`: a world default
+     (Phase 6) and a per-actor override (Phase 5). Its values are provider-neutral:
+     `lowest` (the default), `low`, `medium`, `high`. `lowest` maps to the first entry of
+     `effortLevels`; the others map to the same-named entry, or to the nearest one the
+     model accepts. Lowest is the default because NPC chat rarely benefits from
+     reasoning, and thinking tokens use up the reply's token budget (finding L).
+   - Custom models: send `reasoning_effort` only when the user picked something other
+     than `lowest`, and pass the neutral value through as is. An endpoint without
+     reasoning would otherwise reject the request.
+   - Export a small lookup (`getModelCapabilities(modelId)`) so the UI in Phases 5 and 6
+     reads the same table as the request code.
+   - When the request code drops a parameter whose configured value differs from the
+     default, show the GM **one** warning per session and model, naming the model and the
+     parameter ("Claude Haiku 5.5 does not support temperature; the value is ignored").
+     The user then finds out even if they never open the sheet. The same applies when a
+     reasoning effort is ignored (`effortLevels: null`) or mapped to a different level.
 5. Curated models. Verify each ID with `GET /v1/models` on the day of implementation:
    - **Anthropic** (prices per million input/output tokens): `claude-haiku-5-5`
      ($0.10 / $0.50), the obvious default for NPC chat, and `claude-sonnet-5-5`
      ($2 / $10) for higher quality.
    - **OpenAI**: the current small, cheap GPT-5-family models (nano/mini tier plus one
      flagship). For reasoning models, send `max_completion_tokens` instead of
-     `max_tokens`, send no `temperature`/`frequency_penalty`, and set the lowest
-     `reasoning_effort` the model accepts, so the token budget goes to the reply.
-     Identify the exact IDs at implementation time; they were not checked for this plan.
+     `max_tokens`, send no `temperature`/`frequency_penalty`, and record the accepted
+     `reasoning_effort` values in `effortLevels`. Identify the exact IDs at
+     implementation time; they were not checked for this plan.
    - **Gemini**: the current cheap Flash/Flash-Lite models plus one Pro model, replacing
-     2.x's `gemini-2.5-flash-lite`. Thinking models spend the token budget on reasoning
-     too, so set the lowest `reasoning_effort` the model accepts through the
-     OpenAI-compatible endpoint, and check which of `temperature`/`frequency_penalty` it
-     still accepts. Identify the exact IDs at implementation time.
+     2.x's `gemini-2.5-flash-lite`. Record which `reasoning_effort` values each model
+     accepts through the OpenAI-compatible endpoint in `effortLevels`, and check which of
+     `temperature`/`frequency_penalty` it still accepts. Identify the exact IDs at
+     implementation time.
 6. Shared request code in `llm.js`: `AbortSignal.timeout(60_000)`, one error format
    (provider, HTTP status, provider error message), escaping of the reply text (finding M),
    and no retries beyond one on 429/5xx.
 7. Delete `openai-api.js`, `loadExternalModule`, and the `openai` dev dependency.
 8. Tests (fake server): the exact request body per provider and model class, header
-   presence, the missing-key error, each error path, and the reply-escaping case.
+   presence, the missing-key error, each error path, and the reply-escaping case. Also
+   check that the dropped-parameter warning fires once for a non-default value and not
+   at all for the default. For reasoning effort: `lowest` sends each model's first
+   level, `high` on a model whose top level is `medium` sends `medium` (with the
+   warning), a non-reasoning model gets no effort field, and a custom model gets
+   `reasoning_effort` only for a non-`lowest` value.
 
 ## Phase 4: chat flow on hooks, generated by the GM (one session)
 
@@ -381,14 +472,14 @@ ChatMessage.getSpeaker({actor})})`; v14's `processMessage` accepts `speaker`, so
 ## Phase 6: settings, secrets and migration (one session)
 
 1. Settings:
-   - Remove `apiKey` and add `openaiApiKey`, `anthropicApiKey` and `geminiApiKey`; with
-     three providers, one key does not fit. (Custom endpoints keep using a separate
+   - Remove `apiKey` and add `openaiApiKey`, `anthropicApiKey`, `geminiApiKey` and
+     `mistralApiKey`; with four providers, one key does not fit. (Custom endpoints keep using a separate
      `customApiKey`, or none.)
    - Keep `baseUrl` and `customModel` (with `requiresReload`, finding J).
    - Remove `minNewTokens` (finding K).
    - Replace `prefix` with `replyMode` (finding D), including `talk` (Talking Actors).
-   - Show `temperature` and `repetitionPenalty` with a hint that they apply only to models
-     that support them.
+   - `temperature` and `repetitionPenalty` are already gone (Phase 3), and there is no
+     reasoning-effort setting.
 2. API key location. Spike first: which setting scopes does a **player** client actually
    receive in v14? Open the console as a player in a test world. Then pick one:
    - **Preferred:** `scope: "client"` keys, kept in the GM's browser `localStorage` and
@@ -399,11 +490,15 @@ ChatMessage.getSpeaker({actor})})`; v14's `processMessage` accepts `speaker`, so
    - The world scope remains acceptable only for custom endpoints that need no key.
 3. One-time migration on `ready`, GM only, versioned through a hidden `schemaVersion` world
    setting:
-   - Map removed model IDs (the 2.x `gpt-4.1-*`, `gpt-4o` and `gemini-2.5-flash-lite`) to
-     their successor on the same provider (so the copied key below still fits) or to "unset", in the world setting and in every actor's flags.
+   - Map the stored 2.x model IDs to a provider and tier on the same provider (so the copied
+     key below still fits): `gpt-4.1-nano` → `openai:low`, `gpt-4.1-mini` and `gpt-4o` →
+     `openai:medium`, `gemini-2.5-flash-lite` → `google:low`, an ID that equals `customModel`
+     → `custom`, anything else → "unset". In the world setting and in every actor's flags.
+     This is the last model migration: later model changes only edit the tier table.
    - Map `prefix` to `replyMode` (`whisper` → whisper to requester; `talk` → `talk`;
      `none` → default).
-   - Remove the `minNewTokens` flags.
+   - Remove the `minNewTokens`, `temperature` and `repetitionPenalty` flags, and the stored
+     world values of the three removed settings.
    - Copy the old world `apiKey` into the provider key that matches the old model, then
      clear it.
    - Post one GM-only summary message listing what changed.
@@ -426,13 +521,15 @@ ChatMessage.getSpeaker({actor})})`; v14's `processMessage` accepts `speaker`, so
    module.json, package.json and the release notes agree.
 4. `release_notes/3.0.0.md`. **BREAKING** items:
    - Foundry v14 only.
-   - The 2.x model IDs are replaced by current ones (automatic migration).
+   - Models are chosen by provider and tier; the stored 2.x model IDs are migrated
+     automatically.
    - API keys are now per provider (and per GM device, if the client scope is chosen).
    - A GM must be online for NPCs to answer.
-   - `minNewTokens` is removed; the prefix becomes the reply mode.
+   - `minNewTokens`, temperature and repetition penalty are removed; the prefix becomes the
+     reply mode. Models always use their lowest reasoning effort.
    - `talk` is documented as requiring the Talking Actors module.
 
-   New items: Anthropic Claude support; no external CDN anymore.
+   New items: Anthropic Claude and Mistral support; no external CDN anymore.
 
 5. Run `check_localizations_consistency.sh` (new keys in `en.json` and `de.json`), update
    the README screenshots (the sheet changes visually), and update the model list section
@@ -443,7 +540,7 @@ ChatMessage.getSpeaker({actor})})`; v14's `processMessage` accepts `speaker`, so
      warning).
    - The context menu, clearing conversations, and the sheet.
    - A 2.x world upgraded to 3.0.0.
-   - One real call each to Anthropic, OpenAI and Gemini.
+   - One real call each to Anthropic, OpenAI, Gemini and Mistral.
 7. `foundry_scripts/release.sh`, then `--release`.
 
 ---
@@ -463,4 +560,5 @@ npm run test:live           # optional: models still exist and answer
   `engines`/`devEngines` to the new Node range, and run
   `scripts/check-foundry-api.sh <new install>`.
 - Model churn: the weekly `models-exist` run fails as soon as a curated model ID
-  disappears. Fix it by editing one table in `models.js` and one migration entry.
+  disappears. Fix it by pointing the tier at the successor in `models.js` (and running
+  `scripts/probe-models.sh` for its lowest effort); worlds keep their choice, so no migration.

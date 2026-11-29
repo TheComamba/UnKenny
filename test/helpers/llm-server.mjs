@@ -11,14 +11,17 @@
 //   { text }                      success (the default is { text: "Hello there." })
 //   { text, truncated: true }     stopped at the token limit (finish_reason "length" / stop_reason "max_tokens")
 //   { empty: true }               success with empty content
+//   { refusal: true }             the model declined (OpenAI `message.refusal` / Anthropic stop_reason "refusal")
 //   { status, message }           an HTTP error with the provider's error body
+//   { status, retryAfter }        ... with a `retry-after` header (seconds)
+//   { status, body }              ... with this error body instead (for providers with their own format)
 //   { malformed: true }           HTTP 200 whose body is not JSON
 import { createServer } from "node:http";
 
 const DEFAULT_RESPONSE = { text: "Hello there." };
 
 function chatCompletion(body, response) {
-  const content = response.empty ? "" : response.text;
+  const content = response.empty || response.refusal ? null : response.text;
   return {
     id: "chatcmpl-fake",
     object: "chat.completion",
@@ -27,7 +30,11 @@ function chatCompletion(body, response) {
     choices: [
       {
         index: 0,
-        message: { role: "assistant", content, refusal: null },
+        message: {
+          role: "assistant",
+          content: content ?? (response.empty ? "" : null),
+          refusal: response.refusal ? "I can't help with that." : null,
+        },
         finish_reason: response.truncated ? "length" : "stop",
       },
     ],
@@ -41,8 +48,15 @@ function anthropicMessage(body, response) {
     type: "message",
     role: "assistant",
     model: body.model,
-    content: response.empty ? [] : [{ type: "text", text: response.text }],
-    stop_reason: response.truncated ? "max_tokens" : "end_turn",
+    content:
+      response.empty || response.refusal
+        ? []
+        : [{ type: "text", text: response.text }],
+    stop_reason: response.refusal
+      ? "refusal"
+      : response.truncated
+        ? "max_tokens"
+        : "end_turn",
     stop_sequence: null,
     usage: { input_tokens: 10, output_tokens: 5 },
   };
@@ -87,8 +101,13 @@ export async function startLlmServer() {
       body,
     });
 
-    const send = (status, payload, type = "application/json") => {
-      res.writeHead(status, { "content-type": type });
+    const send = (
+      status,
+      payload,
+      type = "application/json",
+      extraHeaders = {},
+    ) => {
+      res.writeHead(status, { "content-type": type, ...extraHeaders });
       res.end(typeof payload === "string" ? payload : JSON.stringify(payload));
     };
 
@@ -103,7 +122,12 @@ export async function startLlmServer() {
     if (response.status)
       return send(
         response.status,
-        errorBody(req.url, response.status, response.message ?? "Fake error"),
+        response.body ??
+          errorBody(req.url, response.status, response.message ?? "Fake error"),
+        "application/json",
+        response.retryAfter === undefined
+          ? {}
+          : { "retry-after": String(response.retryAfter) },
       );
     if (response.malformed) return send(200, "{ this is not json");
     return send(200, route(body, response));

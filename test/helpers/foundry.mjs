@@ -4,23 +4,9 @@
 // `CONFIG`, `foundry`, `ChatMessage`, ...) and `reset()` rebuilds them before each test. Behaviour follows
 // the v14 client source wherever UnKenny depends on it; the relevant source files are named in comments.
 import { readFileSync } from "node:fs";
-import { registerHooks } from "node:module";
 import Handlebars from "handlebars";
 import { JSDOM } from "jsdom";
 import jquery from "jquery";
-
-// UnKenny 2.x loads the openai SDK from a CDN at runtime. Node cannot import https URLs, so the tests
-// resolve CDN imports to the locally installed package instead.
-const CDN = "https://cdn.jsdelivr.net/npm/";
-registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (specifier.startsWith(CDN)) {
-      const name = specifier.slice(CDN.length).replace(/\/\+esm$/, "");
-      return nextResolve(name, { ...context, parentURL: import.meta.url });
-    }
-    return nextResolve(specifier, context);
-  },
-});
 
 /** Everything the fake Foundry recorded since the last `reset()`. */
 export const env = {
@@ -454,7 +440,13 @@ class FakeHooks {
   }
 
   callAll(hook, ...args) {
-    this.#run(hook, args, false);
+    // client/game.mjs: Foundry calls "init" before it loads the translations (then "i18nInit").
+    i18n.loaded = hook !== "init";
+    try {
+      this.#run(hook, args, false);
+    } finally {
+      i18n.loaded = true;
+    }
     return true;
   }
 }
@@ -522,6 +514,9 @@ const english = JSON.parse(
 );
 
 function lookup(key) {
+  // Foundry would return the key itself.
+  if (!i18n.loaded)
+    throw new Error(`"${key}" was localized before the translations loaded.`);
   if (!(key in english)) throw new Error(`Missing translation key: ${key}`);
   return english[key];
 }
@@ -529,6 +524,7 @@ function lookup(key) {
 /** Strict on purpose: a typo in a key or placeholder is a test failure, not a silently broken string. */
 const i18n = {
   lang: "en",
+  loaded: true,
   translations: english,
   has: (key) => key in english,
   localize(key, ...rest) {

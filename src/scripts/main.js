@@ -20,8 +20,10 @@ function setupHooks() {
     // Otherwise, the instanceof check when modifying a message will sporadically fail.
     // This is the reason for this early overwrite.
     overwriteChatMessage();
-    registerGameParameters();
   });
+
+  // Not on init: Foundry loads the translations after init, and the model choices are localized text.
+  Hooks.once("i18nInit", registerGameParameters);
 
   Hooks.once("setup", function () {
     // In case other modules overwrite the ChatMessage class as well, but do not inherit from the current class,

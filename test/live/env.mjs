@@ -8,6 +8,7 @@ export const keys = {
   anthropic: process.env.ANTHROPIC_API_KEY,
   // GOOGLE_API_KEY is the name UnKenny 2.x used.
   google: process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY,
+  mistral: process.env.MISTRAL_API_KEY,
 };
 
 export function skipWithoutKey(provider) {

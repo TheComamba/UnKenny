@@ -17,14 +17,12 @@ beforeEach(() => {
 
 async function setWorldSettings() {
   const values = {
-    model: "gpt-4.1-nano",
+    model: "openai:low",
     apiKey: "apiKey1",
     baseUrl: "baseUrl1",
     customModel: "customModel1",
     minNewTokens: 10,
     maxNewTokens: 20,
-    temperature: 1.5,
-    repetitionPenalty: 0.5,
     prefix: "talk",
   };
   for (const [key, value] of Object.entries(values))
@@ -34,12 +32,12 @@ async function setWorldSettings() {
 describe("getGenerationParameters", () => {
   it("returns the defaults when nothing is set", async () => {
     const actor = createActor("actor1", { preamble: "preamble" });
-    await game.settings.set("unkenny", "model", "gpt-4.1-nano");
+    await game.settings.set("unkenny", "model", "openai:low");
 
     assert.deepEqual(await getGenerationParameters(actor), {
       ...llmParametersAndDefaults(),
       actorName: "actor1",
-      model: "gpt-4.1-nano",
+      model: "openai:low",
     });
   });
 
@@ -49,14 +47,12 @@ describe("getGenerationParameters", () => {
 
     assert.deepEqual(await getGenerationParameters(actor), {
       actorName: "actor1",
-      model: "gpt-4.1-nano",
+      model: "openai:low",
       apiKey: "apiKey1",
       baseUrl: "baseUrl1",
       customModel: "customModel1",
       minNewTokens: 10,
       maxNewTokens: 20,
-      temperature: 1.5,
-      repetitionPenalty: 0.5,
       prefix: "talk",
     });
   });
@@ -69,8 +65,6 @@ describe("getGenerationParameters", () => {
       baseUrl: "baseUrl2",
       minNewTokens: 11,
       maxNewTokens: 21,
-      temperature: 1.6,
-      repetitionPenalty: 0.6,
       prefix: "someOtherPrefix",
     });
 
@@ -82,8 +76,6 @@ describe("getGenerationParameters", () => {
       customModel: "customModel1",
       minNewTokens: 11,
       maxNewTokens: 21,
-      temperature: 1.6,
-      repetitionPenalty: 0.6,
       prefix: "someOtherPrefix",
     });
   });
