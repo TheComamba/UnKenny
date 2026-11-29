@@ -265,35 +265,62 @@ level.
    - `max_tokens` is required.
    - **Never send `temperature`, `top_p` or `top_k`.** API version `2026-10-21` returns a
      400 for them on every model.
-   - Set `output_config: {effort: "low"}` for NPC chat; on Claude Haiku 5.5 the default is
-     `medium`.
+   - Send the configured reasoning effort (item 4) as `output_config: {effort}`. Always
+     send it: on Claude Haiku 5.5 the API default is `medium`, but UnKenny's default is
+     the lowest level.
    - Read the text from the `content` blocks where `type === "text"`, and check
      `stop_reason`: handle `max_tokens` and `refusal` with a clear notification.
    - Consecutive messages with the same role are allowed (the API merges them), so the
      message history needs no reshaping.
 4. `src/scripts/models.js` becomes a capability table. Each entry has `{id, label, provider,
-tokenParam, supportsTemperature, supportsFrequencyPenalty, extraBody}`. Custom models
-   get the permissive defaults (every parameter is sent).
+tokenParam, supportsTemperature, supportsFrequencyPenalty, effortLevels, extraBody}`.
+   Custom models get the permissive defaults (every parameter is sent).
+   - `effortLevels` is the ordered list of reasoning-effort values the model accepts, in
+     the provider's own spelling (for example `["low", "medium", "high"]` for Anthropic,
+     `["minimal", "low", "medium", "high"]` for an OpenAI reasoning model), or `null` for
+     a model without reasoning. The request code sends it as `output_config.effort`
+     (Anthropic) or `reasoning_effort` (OpenAI, Gemini, custom).
+   - **Reasoning effort is a modifiable parameter**, like `temperature`: a world default
+     (Phase 6) and a per-actor override (Phase 5). Its values are provider-neutral:
+     `lowest` (the default), `low`, `medium`, `high`. `lowest` maps to the first entry of
+     `effortLevels`; the others map to the same-named entry, or to the nearest one the
+     model accepts. Lowest is the default because NPC chat rarely benefits from
+     reasoning, and thinking tokens use up the reply's token budget (finding L).
+   - Custom models: send `reasoning_effort` only when the user picked something other
+     than `lowest`, and pass the neutral value through as is. An endpoint without
+     reasoning would otherwise reject the request.
+   - Export a small lookup (`getModelCapabilities(modelId)`) so the UI in Phases 5 and 6
+     reads the same table as the request code.
+   - When the request code drops a parameter whose configured value differs from the
+     default, show the GM **one** warning per session and model, naming the model and the
+     parameter ("Claude Haiku 5.5 does not support temperature; the value is ignored").
+     The user then finds out even if they never open the sheet. The same applies when a
+     reasoning effort is ignored (`effortLevels: null`) or mapped to a different level.
 5. Curated models. Verify each ID with `GET /v1/models` on the day of implementation:
    - **Anthropic** (prices per million input/output tokens): `claude-haiku-5-5`
      ($0.10 / $0.50), the obvious default for NPC chat, and `claude-sonnet-5-5`
      ($2 / $10) for higher quality.
    - **OpenAI**: the current small, cheap GPT-5-family models (nano/mini tier plus one
      flagship). For reasoning models, send `max_completion_tokens` instead of
-     `max_tokens`, send no `temperature`/`frequency_penalty`, and set the lowest
-     `reasoning_effort` the model accepts, so the token budget goes to the reply.
-     Identify the exact IDs at implementation time; they were not checked for this plan.
+     `max_tokens`, send no `temperature`/`frequency_penalty`, and record the accepted
+     `reasoning_effort` values in `effortLevels`. Identify the exact IDs at
+     implementation time; they were not checked for this plan.
    - **Gemini**: the current cheap Flash/Flash-Lite models plus one Pro model, replacing
-     2.x's `gemini-2.5-flash-lite`. Thinking models spend the token budget on reasoning
-     too, so set the lowest `reasoning_effort` the model accepts through the
-     OpenAI-compatible endpoint, and check which of `temperature`/`frequency_penalty` it
-     still accepts. Identify the exact IDs at implementation time.
+     2.x's `gemini-2.5-flash-lite`. Record which `reasoning_effort` values each model
+     accepts through the OpenAI-compatible endpoint in `effortLevels`, and check which of
+     `temperature`/`frequency_penalty` it still accepts. Identify the exact IDs at
+     implementation time.
 6. Shared request code in `llm.js`: `AbortSignal.timeout(60_000)`, one error format
    (provider, HTTP status, provider error message), escaping of the reply text (finding M),
    and no retries beyond one on 429/5xx.
 7. Delete `openai-api.js`, `loadExternalModule`, and the `openai` dev dependency.
 8. Tests (fake server): the exact request body per provider and model class, header
-   presence, the missing-key error, each error path, and the reply-escaping case.
+   presence, the missing-key error, each error path, and the reply-escaping case. Also
+   check that the dropped-parameter warning fires once for a non-default value and not
+   at all for the default. For reasoning effort: `lowest` sends each model's first
+   level, `high` on a model whose top level is `medium` sends `medium` (with the
+   warning), a non-reasoning model gets no effort field, and a custom model gets
+   `reasoning_effort` only for a non-`lowest` value.
 
 ## Phase 4: chat flow on hooks, generated by the GM (one session)
 
@@ -361,6 +388,16 @@ ChatMessage.getSpeaker({actor})})`; v14's `processMessage` accepts `speaker`, so
      `isSelected` bookkeeping.
    - The save handler issues one `actor.update` (finding I) and validates the alias
      (`\w+`, unique) **before** saving, not after.
+   - Add a `reasoningEffort` select (`lowest`, `low`, `medium`, `high`, plus "use world
+     default" like the other per-actor parameters), stored as an actor flag.
+   - Unsupported parameters (`temperature`, `repetitionPenalty`, `reasoningEffort`): on
+     render and on `change` of the model select, look up
+     `getModelCapabilities` (Phase 3). For each parameter the model does not support, set
+     its input to `disabled` and show a note under it ("Not supported by <model label>;
+     this value is ignored"). Keep the stored value so it comes back when the user
+     switches to a model that supports it. Custom models support everything, so their
+     fields stay enabled. Disabled inputs are not submitted, so the save handler must
+     not treat a missing field as cleared.
 2. Actor sheet entry point: `getHeaderControlsActorSheetV2` → push
    `{icon: "fa-solid fa-microchip", label, action: "unkenny", visible: () => game.user.isGM, onClick}`.
    Keep `getActorSheetHeaderButtons` only as long as relevant systems still use V1 sheets
@@ -376,7 +413,12 @@ ChatMessage.getSpeaker({actor})})`; v14's `processMessage` accepts `speaker`, so
    dependencies.
 7. Tests render the real `.hbs` template through the helper (like AssetAuditor's
    `window-v2.test.mjs`), fill in the form, submit, and assert one `update` with the
-   expected flags, including cleared fields becoming `_del`.
+   expected flags, including cleared fields becoming `_del`. Also check that
+   `temperature` and `repetitionPenalty` are disabled, with the note, for an Anthropic
+   model; that they are enabled for a custom model; that switching the select updates
+   them; and that saving with disabled fields keeps their stored flags. Likewise
+   `reasoningEffort` is disabled for a model with `effortLevels: null` and enabled for a
+   reasoning model.
 
 ## Phase 6: settings, secrets and migration (one session)
 
@@ -387,8 +429,19 @@ ChatMessage.getSpeaker({actor})})`; v14's `processMessage` accepts `speaker`, so
    - Keep `baseUrl` and `customModel` (with `requiresReload`, finding J).
    - Remove `minNewTokens` (finding K).
    - Replace `prefix` with `replyMode` (finding D), including `talk` (Talking Actors).
-   - Show `temperature` and `repetitionPenalty` with a hint that they apply only to models
-     that support them.
+   - Keep `temperature` and `repetitionPenalty`, and add `reasoningEffort` (world scope,
+     choices `lowest`/`low`/`medium`/`high`, default `lowest`, with a hint in `en.json`
+     and `de.json`: higher effort may give more thoughtful replies but is slower and
+     costs more).
+   - Foundry's generic SettingsConfig form
+     cannot disable fields by itself, so add a `renderSettingsConfig` hook that does what
+     the sheet does (Phase 5): disable the three inputs and show the "not supported by
+     <model>" note based on the selected `model` / `customModel`, and update them when
+     the select changes.
+   - Rewrite the `temperatureDescription` and `repetitionPenaltyDescription` hints in
+     `en.json` and `de.json`. The current "Not supported by Google Gemini models" is
+     wrong under the new capability table. Say instead that some models ignore these
+     values and that the field is greyed out when that applies.
 2. API key location. Spike first: which setting scopes does a **player** client actually
    receive in v14? Open the console as a player in a test world. Then pick one:
    - **Preferred:** `scope: "client"` keys, kept in the GM's browser `localStorage` and
@@ -432,7 +485,8 @@ ChatMessage.getSpeaker({actor})})`; v14's `processMessage` accepts `speaker`, so
    - `minNewTokens` is removed; the prefix becomes the reply mode.
    - `talk` is documented as requiring the Talking Actors module.
 
-   New items: Anthropic Claude support; no external CDN anymore.
+   New items: Anthropic Claude support; a configurable reasoning effort (world default
+   and per actor); no external CDN anymore.
 
 5. Run `check_localizations_consistency.sh` (new keys in `en.json` and `de.json`), update
    the README screenshots (the sheet changes visually), and update the model list section
