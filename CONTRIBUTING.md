@@ -37,6 +37,15 @@ Tests are a central part of this project’s development approach. Every new fea
 
 If you’re unfamiliar with the project’s test layout, take a quick look inside the `test/` directory. Tests use `node:test` and `node:assert`; `test/helpers/foundry.mjs` imitates the Foundry client and `test/helpers/llm-server.mjs` the model providers. The structure is designed to be readable and intuitive. When in doubt, mirror the style and patterns found in existing tests.
 
+## Updating the Curated Models
+
+The curated models and the parameters each one accepts live in one table, `src/scripts/models.js`. Two scripts help keep it current (both read the API keys from `.env`):
+
+- `scripts/list-models.sh [word ...]` lists the model IDs OpenAI, Google Gemini and Anthropic offer today. It is free. `--details` adds Anthropic's capability data (effort levels, thinking modes).
+- `scripts/probe-models.sh <openai|google> <model> ...` finds out which reasoning-effort values, token parameter, `temperature` and `frequency_penalty` an OpenAI-compatible model accepts. It sends about a dozen tiny generations per model, which costs a fraction of a cent.
+
+After editing the table, run `LIVE_GENERATION=true npm run test:live`, which sends one tiny request per curated model through the real request code.
+
 ## Community & Collaboration
 
 Constructive communication keeps the project healthy. Please engage respectfully in issues, reviews, and discussions.

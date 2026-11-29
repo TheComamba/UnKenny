@@ -246,7 +246,46 @@ lines (95.7 % branches, 84.6 % functions) to 99.3 % (96.5 %, 98.7 %). Deviations
 runtime `dependencies` is empty, and coverage is at least the current
 level.
 
-## Phase 3: LLM layer without SDK, plus the model update (one session)
+## Phase 3: LLM layer without SDK, plus the model update (done)
+
+Outcome: 142 offline tests; coverage 99.7 % of lines, 96.9 % of branches, 99.0 % of functions. The `openai`
+package, the CDN import and the test resolve hook for it are gone. Deviations and discoveries:
+
+- **Curated models** (verified 2026-11-29 with the new `scripts/list-models.sh`):
+  Anthropic `claude-haiku-5-5`, `claude-sonnet-5-5`; OpenAI `gpt-6-luna` (small), `gpt-6.1-terra` (medium),
+  `gpt-6.2-sol` (large); Gemini `gemini-4-argon` (small), `gemini-4-neon` (medium), `gemini-4-carbon` (large).
+  Suggested successors for the Phase 6 migration: `gpt-4.1-nano` → `gpt-6-luna`, `gpt-4.1-mini` and `gpt-4o` →
+  `gpt-6.1-terra`, `gemini-2.5-flash-lite` → `gemini-4-argon`.
+- **Spike** (item 1): done with hand-made CORS preflights (`OPTIONS` with an `Origin` header) instead of a
+  browser console. All three endpoints allow the headers UnKenny sends. The real Anthropic response carries
+  `access-control-allow-origin: *` with `anthropic-dangerous-direct-browser-access: true`. Confirm once from
+  inside Foundry during the Phase 7 smoke test.
+- **New capability field `samplingOnlyAtEffort`.** `scripts/probe-models.sh` (new; about a dozen tiny paid
+  requests per model) showed that luna and terra accept `temperature`/`frequency_penalty` only at
+  `reasoning_effort: "none"` and return a 400 at any other effort. Sol rejects them at every effort. All
+  three OpenAI models require `max_completion_tokens`. Phases 5 and 6 must therefore grey out temperature and
+  repetition penalty based on the selected effort too, not only the model; `decideOptionalParameters` in
+  `llm.js` is the logic to reuse.
+- `extraBody` was dropped from the table: no curated model needs it.
+- **Gemini is only partly verified.** The Google key in `.env` gets HTTP 429 (no quota) for every `gemini-4-*`
+  generation. The free request validation showed that `frequency_penalty` is an unknown field and that the
+  endpoint knows the efforts `none, minimal, low, medium, high, xhigh`. Per model, the table uses the
+  conservative `["low", "medium", "high"]`, and `temperature` is assumed to be accepted. Once the key has
+  quota, run `scripts/probe-models.sh google gemini-4-argon gemini-4-neon gemini-4-carbon` and
+  `LIVE_GENERATION=true npm run test:live`, then adjust the `GOOGLE` entry in `models.js`.
+- Live generation through the new code passes for all three OpenAI and both Anthropic models.
+- `reasoningEffort` is not a setting or flag yet (Phases 5 and 6). The request code reads
+  `parameters.reasoningEffort` and defaults to `lowest`.
+- Still one `apiKey` for every provider until Phase 6. A curated model without a key now gets a notification
+  ("No API key set for …") instead of a thrown error. A custom model without a key gets no `Authorization`
+  header, where 2.x sent a placeholder key.
+- `baseUrl` still overrides the URL of the curated providers too, as in 2.x; the tests rely on it to reach the
+  fake server. Phase 6 should limit it to custom models. Otherwise a world `baseUrl` meant for a custom
+  endpoint also redirects Claude, GPT and Gemini requests, together with their keys.
+- A reply cut off at the token limit now gives a warning. If it is empty (all tokens went to reasoning), the
+  warning suggests raising the limit or lowering the effort. A refusal gives an error and posts nothing.
+- Retries wait for `retry-after` (capped at 10 s), or 1 s if that header is missing. The fake server can send
+  the header (`{status, retryAfter}`) and refusals (`{refusal: true}`).
 
 1. **Spike first (30 min, by hand from a browser console in a running Foundry):**
    - Can `fetch("https://api.anthropic.com/v1/messages")` be called from the browser with

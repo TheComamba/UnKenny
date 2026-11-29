@@ -17,7 +17,7 @@ beforeEach(() => {
 
 async function setWorldSettings() {
   const values = {
-    model: "gpt-4.1-nano",
+    model: "gpt-6-luna",
     apiKey: "apiKey1",
     baseUrl: "baseUrl1",
     customModel: "customModel1",
@@ -34,12 +34,12 @@ async function setWorldSettings() {
 describe("getGenerationParameters", () => {
   it("returns the defaults when nothing is set", async () => {
     const actor = createActor("actor1", { preamble: "preamble" });
-    await game.settings.set("unkenny", "model", "gpt-4.1-nano");
+    await game.settings.set("unkenny", "model", "gpt-6-luna");
 
     assert.deepEqual(await getGenerationParameters(actor), {
       ...llmParametersAndDefaults(),
       actorName: "actor1",
-      model: "gpt-4.1-nano",
+      model: "gpt-6-luna",
     });
   });
 
@@ -49,7 +49,7 @@ describe("getGenerationParameters", () => {
 
     assert.deepEqual(await getGenerationParameters(actor), {
       actorName: "actor1",
-      model: "gpt-4.1-nano",
+      model: "gpt-6-luna",
       apiKey: "apiKey1",
       baseUrl: "baseUrl1",
       customModel: "customModel1",

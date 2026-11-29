@@ -4,23 +4,9 @@
 // `CONFIG`, `foundry`, `ChatMessage`, ...) and `reset()` rebuilds them before each test. Behaviour follows
 // the v14 client source wherever UnKenny depends on it; the relevant source files are named in comments.
 import { readFileSync } from "node:fs";
-import { registerHooks } from "node:module";
 import Handlebars from "handlebars";
 import { JSDOM } from "jsdom";
 import jquery from "jquery";
-
-// UnKenny 2.x loads the openai SDK from a CDN at runtime. Node cannot import https URLs, so the tests
-// resolve CDN imports to the locally installed package instead.
-const CDN = "https://cdn.jsdelivr.net/npm/";
-registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (specifier.startsWith(CDN)) {
-      const name = specifier.slice(CDN.length).replace(/\/\+esm$/, "");
-      return nextResolve(name, { ...context, parentURL: import.meta.url });
-    }
-    return nextResolve(specifier, context);
-  },
-});
 
 /** Everything the fake Foundry recorded since the last `reset()`. */
 export const env = {

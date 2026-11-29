@@ -130,7 +130,7 @@ describe("posting a message to an UnKenny actor", () => {
   beforeEach(async () => {
     Hooks.callAll("init");
     Hooks.callAll("setup");
-    await game.settings.set("unkenny", "model", "gpt-4.1-nano");
+    await game.settings.set("unkenny", "model", "gpt-6-luna");
     await game.settings.set("unkenny", "baseUrl", llm.baseUrl);
     await game.settings.set("unkenny", "apiKey", "test-key");
     robert = createActor("Robert", {
