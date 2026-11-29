@@ -8,11 +8,10 @@ import {
 } from "./helpers/foundry.mjs";
 import {
   CONVERSATION_FLAG,
-  classContainsUnKennyChatMessage,
   collectChatMessages,
   collectPreviousMessages,
+  htmlToText,
   messagesOrganisedForTemplate,
-  overwriteChatMessage,
   removeAllMessagesFromUnKennyConversation,
   removeMessageFromUnKennyConversation,
   sortMessages,
@@ -51,6 +50,12 @@ describe("collectPreviousMessages", () => {
     addMessage({ content: "Not part of any conversation." });
 
     assert.deepEqual(await collectPreviousMessages(kenny), [mine]);
+  });
+
+  it("leaves out the excluded message", async () => {
+    const earlier = messageWith(kenny);
+    const request = messageWith(kenny);
+    assert.deepEqual(collectPreviousMessages(kenny, request), [earlier]);
   });
 
   it("returns all messages of the given actor", async () => {
@@ -131,7 +136,67 @@ describe("messagesOrganisedForTemplate", () => {
   });
 });
 
+describe("htmlToText", () => {
+  it("returns an empty string for missing content", () => {
+    assert.equal(htmlToText(undefined), "");
+    assert.equal(htmlToText(""), "");
+    assert.equal(htmlToText(42), "");
+  });
+
+  it("keeps plain text unchanged", () => {
+    assert.equal(htmlToText("Hello, Bob."), "Hello, Bob.");
+  });
+
+  it("removes markup and decodes entities", () => {
+    assert.equal(
+      htmlToText(
+        '<p><strong>Bob</strong> &amp; <a href="#">Alice</a> &lt;3</p>',
+      ),
+      "Bob & Alice <3",
+    );
+  });
+
+  it("turns line breaks and paragraphs into newlines", () => {
+    assert.equal(htmlToText("One<br>Two<br />Three"), "One\nTwo\nThree");
+    assert.equal(htmlToText("<p>One</p><p>Two</p>"), "One\nTwo");
+  });
+
+  it("does not run scripts or event handlers in the content", () => {
+    globalThis.unkennyXss = false;
+    const text = htmlToText(
+      '<img src="x" onerror="globalThis.unkennyXss = true">Hi<script>globalThis.unkennyXss = true</script>',
+    );
+    assert.ok(text.startsWith("Hi"));
+    assert.equal(globalThis.unkennyXss, false);
+    delete globalThis.unkennyXss;
+  });
+});
+
 describe("collectChatMessages", () => {
+  it("sends the text of earlier messages, not their HTML", async () => {
+    const actor = createActor("Kenny", { preamble: "This is a preamble." });
+    messageWith(actor, {
+      content: "Hello<br>there &amp; welcome.",
+      speaker: { actor: actor.id },
+    });
+
+    assert.deepEqual(collectChatMessages(actor, "New message."), [
+      { role: "system", content: "This is a preamble." },
+      { role: "assistant", content: "Hello\nthere & welcome." },
+      { role: "user", content: "New message." },
+    ]);
+  });
+
+  it("leaves the request itself out of the history", async () => {
+    const actor = createActor("Kenny", { preamble: "This is a preamble." });
+    const request = messageWith(actor, { content: "Hi, @kenny." });
+
+    assert.deepEqual(collectChatMessages(actor, "Hi, Kenny.", request), [
+      { role: "system", content: "This is a preamble." },
+      { role: "user", content: "Hi, Kenny." },
+    ]);
+  });
+
   it("includes the earlier messages of the conversation in order", async () => {
     const actor = createActor("Kenny", { preamble: "This is a preamble." });
     messageWith(actor, { content: "Posted by the user." });
@@ -163,39 +228,5 @@ describe("removing messages from a conversation", () => {
     await new Promise((resolve) => setImmediate(resolve));
     for (const message of messages)
       assert.equal(message.getFlag("unkenny", CONVERSATION_FLAG), undefined);
-  });
-});
-
-describe("classContainsUnKennyChatMessage", () => {
-  it("is false for the core class", () => {
-    assert.equal(classContainsUnKennyChatMessage(ChatMessage), false);
-  });
-
-  it("is true for UnKennyChatMessage", () => {
-    class UnKennyChatMessage extends ChatMessage {}
-    assert.equal(classContainsUnKennyChatMessage(UnKennyChatMessage), true);
-  });
-
-  it("is true for classes that inherit from UnKennyChatMessage", () => {
-    class UnKennyChatMessage extends ChatMessage {}
-    class AnotherChatMessage extends UnKennyChatMessage {}
-    class YetAnotherChatMessage extends AnotherChatMessage {}
-    assert.equal(classContainsUnKennyChatMessage(YetAnotherChatMessage), true);
-  });
-});
-
-describe("overwriteChatMessage", () => {
-  it("subclasses the configured chat message class", () => {
-    overwriteChatMessage();
-    const documentClass = CONFIG.ChatMessage.documentClass;
-    assert.equal(documentClass.name, "UnKennyChatMessage");
-    assert.equal(Object.getPrototypeOf(documentClass), ChatMessage);
-  });
-
-  it("does not overwrite a class that already is UnKennyChatMessage", () => {
-    class UnKennyChatMessage extends ChatMessage {}
-    CONFIG.ChatMessage.documentClass = UnKennyChatMessage;
-    overwriteChatMessage();
-    assert.equal(CONFIG.ChatMessage.documentClass, UnKennyChatMessage);
   });
 });

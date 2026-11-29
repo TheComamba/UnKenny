@@ -1,4 +1,7 @@
-import { getConversationWithFlagSync } from "./collecting-chat-messages.js";
+import {
+  getConversationWithFlagSync,
+  getRequesterId,
+} from "./collecting-chat-messages.js";
 
 function getNameOfActor(id) {
   for (const actor of game.actors) {
@@ -20,7 +23,10 @@ function adjustHtml(message, html) {
 
   let audience;
   if (hasSpeaker) {
-    audience = message.author?.name;
+    // Replies are posted by the GM; the requester flag names the user they answer. 2.x replies lack the flag,
+    // but their author was the requester.
+    const requester = game.users.get(getRequesterId(message));
+    audience = requester?.name ?? message.author?.name;
   } else {
     audience = getNameOfActor(conversationWith);
   }

@@ -1,6 +1,6 @@
 import { findActorWithAlias } from "../scripts/chat-message-request.js";
 import { getModelToTextMap } from "../scripts/models.js";
-import { PREFIX_OPTIONS } from "../scripts/prefix.js";
+import { getReplyModeChoices } from "../scripts/reply-mode.js";
 
 class UnKennySheet extends DocumentSheet {
   constructor(actor) {
@@ -18,7 +18,7 @@ class UnKennySheet extends DocumentSheet {
       this.context = await super.getData(options);
       this.context.resizable = true;
       this.initModels();
-      this.initPrefixes();
+      this.initReplyModes();
       await this.initContextWithActorData();
     }
 
@@ -35,10 +35,15 @@ class UnKennySheet extends DocumentSheet {
     this.context.models = modelArray;
   }
 
-  initPrefixes() {
-    this.context.prefixes = Object.entries(PREFIX_OPTIONS).map(
-      ([key, value]) => ({ key: key, text: value }),
-    );
+  initReplyModes() {
+    // The empty entry keeps the world setting.
+    this.context.replyModes = [
+      { key: "", text: "" },
+      ...Object.entries(getReplyModeChoices()).map(([key, text]) => ({
+        key,
+        text,
+      })),
+    ];
   }
 
   async initContextWithActorData() {
@@ -60,9 +65,8 @@ class UnKennySheet extends DocumentSheet {
       "maxNewTokens",
     );
 
-    const currentPrefix =
-      (await this.object.getFlag("unkenny", "prefix")) || "none";
-    this.setContextPrefix(currentPrefix);
+    const currentReplyMode = this.object.getFlag("unkenny", "replyMode") || "";
+    this.setContextReplyMode(currentReplyMode);
   }
 
   async _onChangeInput(event) {
@@ -71,9 +75,8 @@ class UnKennySheet extends DocumentSheet {
       const model = event.target.value;
       this.setContextModel(model);
     }
-    if (event.target.name === "prefix") {
-      const prefix = event.target.value;
-      this.setContextPrefix(prefix);
+    if (event.target.name === "replyMode") {
+      this.setContextReplyMode(event.target.value);
     }
   }
 
@@ -87,13 +90,9 @@ class UnKennySheet extends DocumentSheet {
     });
   }
 
-  setContextPrefix(prefix) {
-    this.context.prefixes.forEach((p) => {
-      if (p.key === prefix) {
-        p.isSelected = true;
-      } else {
-        p.isSelected = false;
-      }
+  setContextReplyMode(replyMode) {
+    this.context.replyModes.forEach((mode) => {
+      mode.isSelected = mode.key === replyMode;
     });
   }
 
@@ -104,11 +103,7 @@ class UnKennySheet extends DocumentSheet {
     await this.updateFlag(formData, "customModel");
     await this.updateFlag(formData, "minNewTokens");
     await this.updateFlag(formData, "maxNewTokens");
-    if (formData.prefix === "none") {
-      await this.object.unsetFlag("unkenny", "prefix");
-    } else {
-      await this.updateFlag(formData, "prefix");
-    }
+    await this.updateFlag(formData, "replyMode");
 
     const actor = await findActorWithAlias(formData.alias);
     if (!actor) {

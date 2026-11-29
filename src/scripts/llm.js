@@ -1,4 +1,3 @@
-import { collectChatMessages } from "./collecting-chat-messages.js";
 import { CUSTOM_CHOICE, getModelCapabilities } from "./models.js";
 import {
   buildAnthropicMessagesRequest,
@@ -23,7 +22,7 @@ async function getGenerationParameter(actor, parameterName) {
   if (!actor) {
     return;
   }
-  let value = await actor.getFlag("unkenny", parameterName);
+  let value = actor.getFlag("unkenny", parameterName);
   if (value == null) {
     value = game.settings.get("unkenny", parameterName);
   }
@@ -59,11 +58,6 @@ async function getGenerationParameters(actor) {
     params[key] = param;
   }
   return params;
-}
-
-async function generateResponse(actor, input, parameters) {
-  const messages = await collectChatMessages(actor, input);
-  return getResponseFromLlm(parameters, messages);
 }
 
 /* -------------------------------------------- */
@@ -242,7 +236,6 @@ async function getResponseFromLlm(parameters, messages) {
 
 export {
   escapeHtml,
-  generateResponse,
   getGenerationParameter,
   getGenerationParameters,
   getResponseFromLlm,

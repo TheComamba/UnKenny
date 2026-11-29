@@ -1,5 +1,5 @@
 import { getModelToTextMap } from "./models.js";
-import { PREFIX_OPTIONS } from "./prefix.js";
+import { DEFAULT_REPLY_MODE, getReplyModeChoices } from "./reply-mode.js";
 
 function llmParametersAndDefaults() {
   return {
@@ -9,7 +9,7 @@ function llmParametersAndDefaults() {
     apiKey: "",
     minNewTokens: 1,
     maxNewTokens: 250,
-    prefix: "",
+    replyMode: DEFAULT_REPLY_MODE,
   };
 }
 
@@ -81,14 +81,14 @@ function registerGameParameters() {
     default: params.maxNewTokens,
   });
 
-  game.settings.register("unkenny", "prefix", {
-    name: game.i18n.localize("unkenny.settings.prefix"),
-    hint: game.i18n.localize("unkenny.settings.prefixDescription"),
+  game.settings.register("unkenny", "replyMode", {
+    name: game.i18n.localize("unkenny.settings.replyMode"),
+    hint: game.i18n.localize("unkenny.settings.replyModeDescription"),
     scope: "world",
     config: true,
     type: String,
-    choices: PREFIX_OPTIONS,
-    default: params.prefix,
+    choices: getReplyModeChoices(),
+    default: params.replyMode,
   });
 }
 

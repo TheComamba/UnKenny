@@ -1,32 +1,62 @@
-import { findAdressedActor } from "./chat-message-request.js";
-import {
-  processUnKennyResponse,
-  triggerResponse,
-} from "./chat-message-response.js";
+// The flags that tie chat messages to a conversation with an UnKenny actor, and the conversation sent to the
+// model.
 
+/** On requests and replies: the id of the actor the message talks with. */
 const CONVERSATION_FLAG = "conversationWith";
+/** On replies: true. A reply is never answered itself. */
+const RESPONSE_FLAG = "isResponse";
+/** On replies: the id of the user whose request it answers (the reply's author is the GM who generated it). */
+const REQUESTER_FLAG = "requester";
 
-async function collectPreviousMessages(actor) {
-  const messages = await Promise.all(
-    game.messages.contents.map(async (m) => {
-      const flag = await m.getFlag("unkenny", CONVERSATION_FLAG);
-      return flag === actor.id ? m : null;
-    }),
+function getUnKennyFlags(message) {
+  return message?.flags?.unkenny ?? {};
+}
+
+function getConversationWithFlagSync(message) {
+  return getUnKennyFlags(message)[CONVERSATION_FLAG];
+}
+
+function isResponse(message) {
+  return !!getUnKennyFlags(message)[RESPONSE_FLAG];
+}
+
+function getRequesterId(message) {
+  return getUnKennyFlags(message)[REQUESTER_FLAG];
+}
+
+/**
+ * Chat message content is HTML. The model gets the text, with line breaks for `<br>` and paragraphs. DOMParser
+ * builds an inert document, so nothing in the content is loaded or executed.
+ */
+function htmlToText(html) {
+  if (typeof html !== "string" || !html) {
+    return "";
+  }
+  const withBreaks = html
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|li|h[1-6])>/gi, "$&\n");
+  const doc = new DOMParser().parseFromString(withBreaks, "text/html");
+  return doc.body.textContent.trim();
+}
+
+function collectPreviousMessages(actor, excludedMessage = null) {
+  return game.messages.contents.filter(
+    (m) =>
+      m.id !== excludedMessage?.id &&
+      getConversationWithFlagSync(m) === actor.id,
   );
-
-  return messages.filter((m) => m !== null);
 }
 
 function sortMessages(messages) {
   return messages.sort((a, b) => a.timestamp - b.timestamp);
 }
 
-async function messagesOrganisedForTemplate(
+function messagesOrganisedForTemplate(
   actor,
   previousMessages,
   newMessageContent,
 ) {
-  const preamble = await actor.getFlag("unkenny", "preamble");
+  const preamble = actor.getFlag("unkenny", "preamble");
   if (!preamble) {
     const errorMessage = game.i18n.format("unkenny.chatMessage.noPreamble", {
       name: actor.name,
@@ -48,7 +78,7 @@ async function messagesOrganisedForTemplate(
     }
     messages.push({
       role: role,
-      content: message.content,
+      content: htmlToText(message.content),
     });
   });
   messages.push({
@@ -58,31 +88,19 @@ async function messagesOrganisedForTemplate(
   return messages;
 }
 
-async function collectChatMessages(actor, newMessageContent) {
-  const previousMessages = await collectPreviousMessages(actor);
+/**
+ * The conversation with `actor` for the model: the preamble, the earlier messages in order, and
+ * `newMessageContent` (plain text) last. `request` is the stored request message; it is left out of the history
+ * because `newMessageContent` already stands for it.
+ */
+function collectChatMessages(actor, newMessageContent, request = null) {
+  const previousMessages = collectPreviousMessages(actor, request);
   sortMessages(previousMessages);
-  const messages = await messagesOrganisedForTemplate(
+  return messagesOrganisedForTemplate(
     actor,
     previousMessages,
     newMessageContent,
   );
-  return messages;
-}
-
-function smuggleConversationWithFlagIntoSource(source, actorId) {
-  if (!source["flags"]) {
-    source.flags = {};
-  }
-  if (!source.flags["unkenny"]) {
-    source.flags["unkenny"] = {};
-  }
-  source.flags["unkenny"][CONVERSATION_FLAG] = actorId;
-}
-
-function getConversationWithFlagSync(message) {
-  return message?.flags?.unkenny
-    ? message.flags.unkenny[CONVERSATION_FLAG]
-    : undefined;
 }
 
 async function removeMessageFromUnKennyConversation(message) {
@@ -95,52 +113,18 @@ function removeAllMessagesFromUnKennyConversation(messages) {
   });
 }
 
-function classContainsUnKennyChatMessage(chatMessageClass) {
-  let currentClass = chatMessageClass;
-  while (currentClass) {
-    if (currentClass.name === "UnKennyChatMessage") {
-      return true;
-    }
-    currentClass = Object.getPrototypeOf(currentClass);
-  }
-  return false;
-}
-
-function overwriteChatMessage() {
-  const currentChatMessage = CONFIG.ChatMessage.documentClass;
-  if (classContainsUnKennyChatMessage(currentChatMessage)) {
-    return;
-  }
-  class UnKennyChatMessage extends currentChatMessage {
-    /** @override */
-    _initialize(options = {}) {
-      processUnKennyResponse(this);
-      super._initialize(options);
-    }
-
-    /** @override */
-    async _preCreate(data, options, user) {
-      const actor = await findAdressedActor(data.content);
-      if (actor) {
-        smuggleConversationWithFlagIntoSource(this._source, actor.id);
-        triggerResponse(actor, this._source.content);
-      }
-      await super._preCreate(data, options, user);
-    }
-  }
-  CONFIG.ChatMessage.documentClass = UnKennyChatMessage;
-}
-
 export {
   CONVERSATION_FLAG,
-  classContainsUnKennyChatMessage,
+  REQUESTER_FLAG,
+  RESPONSE_FLAG,
   collectChatMessages,
   collectPreviousMessages,
   getConversationWithFlagSync,
+  getRequesterId,
+  htmlToText,
+  isResponse,
   messagesOrganisedForTemplate,
-  overwriteChatMessage,
   removeAllMessagesFromUnKennyConversation,
   removeMessageFromUnKennyConversation,
-  smuggleConversationWithFlagIntoSource,
   sortMessages,
 };

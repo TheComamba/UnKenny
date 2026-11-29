@@ -23,7 +23,7 @@ async function setWorldSettings() {
     customModel: "customModel1",
     minNewTokens: 10,
     maxNewTokens: 20,
-    prefix: "talk",
+    replyMode: "gm",
   };
   for (const [key, value] of Object.entries(values))
     await game.settings.set("unkenny", key, value);
@@ -53,7 +53,7 @@ describe("getGenerationParameters", () => {
       customModel: "customModel1",
       minNewTokens: 10,
       maxNewTokens: 20,
-      prefix: "talk",
+      replyMode: "gm",
     });
   });
 
@@ -65,7 +65,7 @@ describe("getGenerationParameters", () => {
       baseUrl: "baseUrl2",
       minNewTokens: 11,
       maxNewTokens: 21,
-      prefix: "someOtherPrefix",
+      replyMode: "someOtherMode",
     });
 
     assert.deepEqual(await getGenerationParameters(actor), {
@@ -76,7 +76,7 @@ describe("getGenerationParameters", () => {
       customModel: "customModel1",
       minNewTokens: 11,
       maxNewTokens: 21,
-      prefix: "someOtherPrefix",
+      replyMode: "someOtherMode",
     });
   });
 

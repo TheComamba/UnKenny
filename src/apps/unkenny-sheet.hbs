@@ -48,9 +48,9 @@
         </div>
 
         <div class='form-field'>
-            <label>{{localize "unkenny.settings.prefix"}}</label>
-            <select name='prefix' class='form-control'>
-                {{#each prefixes}}
+            <label>{{localize "unkenny.settings.replyMode"}}</label>
+            <select name='replyMode' class='form-control'>
+                {{#each replyModes}}
                 <option value="{{this.key}}" {{#isSelected}}selected="selected" {{/isSelected}}>{{this.text}}</option>
                 {{/each}}
             </select>

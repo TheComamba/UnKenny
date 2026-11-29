@@ -1,4 +1,4 @@
-async function isUnKenny(actor) {
+function isUnKenny(actor) {
   if (!actor) {
     const errorMessage = game.i18n.localize(
       "unkenny.shared.unkenninessForNull",
@@ -6,8 +6,7 @@ async function isUnKenny(actor) {
     ui.notifications.error(errorMessage);
     return false;
   }
-  const alias = await actor.getFlag("unkenny", "alias");
-  return !!alias;
+  return !!actor.getFlag("unkenny", "alias");
 }
 
 export { isUnKenny };

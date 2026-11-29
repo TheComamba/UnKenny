@@ -14,13 +14,22 @@ import {
   createActor,
   createUser,
   env,
+  notifications,
   reset,
   waitFor,
 } from "./helpers/foundry.mjs";
 import { startLlmServer } from "./helpers/llm-server.mjs";
 import { setupHooks } from "../src/scripts/main.js";
-import { llmParametersAndDefaults } from "../src/scripts/settings.js";
-import { CONVERSATION_FLAG } from "../src/scripts/collecting-chat-messages.js";
+import {
+  llmParametersAndDefaults,
+  registerGameParameters,
+} from "../src/scripts/settings.js";
+import {
+  CONVERSATION_FLAG,
+  REQUESTER_FLAG,
+  RESPONSE_FLAG,
+} from "../src/scripts/collecting-chat-messages.js";
+import { resetReplyModeWarnings } from "../src/scripts/reply-mode.js";
 import { UnKennySheet } from "../src/apps/unkenny-sheet.js";
 
 let llm;
@@ -63,15 +72,13 @@ describe("setupHooks", () => {
     );
   });
 
-  it("subclasses a chat message class that another module installed before setup", () => {
-    class TestChatMessage extends ChatMessage {}
-    CONFIG.ChatMessage.documentClass = TestChatMessage;
+  it("uses document hooks and leaves the chat message class alone", () => {
+    Hooks.callAll("init");
+    Hooks.callAll("i18nInit");
     Hooks.callAll("setup");
-    assert.equal(CONFIG.ChatMessage.documentClass.name, "UnKennyChatMessage");
-    assert.equal(
-      Object.getPrototypeOf(CONFIG.ChatMessage.documentClass),
-      TestChatMessage,
-    );
+    assert.equal(CONFIG.ChatMessage.documentClass, ChatMessage);
+    assert.equal(Hooks.events.preCreateChatMessage.length, 1);
+    assert.equal(Hooks.events.createChatMessage.length, 1);
   });
 
   it("adds an UnKenny button to actor sheet headers that opens the UnKenny sheet", async () => {
@@ -128,26 +135,46 @@ describe("setupHooks", () => {
 });
 
 describe("posting a message to an UnKenny actor", () => {
+  let gm;
   let robert;
 
   beforeEach(async () => {
+    resetReplyModeWarnings();
     Hooks.callAll("init");
     Hooks.callAll("i18nInit");
     Hooks.callAll("setup");
     await game.settings.set("unkenny", "model", "openai:low");
     await game.settings.set("unkenny", "baseUrl", llm.baseUrl);
     await game.settings.set("unkenny", "apiKey", "test-key");
+    gm = game.user;
     robert = createActor("Robert", {
       alias: "bob",
       preamble: "Your name is Bob.",
     });
   });
 
-  async function postAndWaitForReply(content) {
-    const request = await ui.chat.processMessage(content);
-    await waitFor(() => game.messages.size === 2);
-    const reply = game.messages.find((m) => m !== request);
-    return { request, reply };
+  const replies = () =>
+    game.messages.filter((m) => m.getFlag("unkenny", RESPONSE_FLAG));
+
+  /** Let pending hooks, requests and the fake server round trips finish. */
+  async function settle() {
+    for (let i = 0; i < 10; i++)
+      await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+
+  async function postAndWaitForReply(content, options) {
+    const request = await ui.chat.processMessage(content, options);
+    await waitFor(() => replies().length === 1);
+    return { request, reply: replies()[0] };
+  }
+
+  /**
+   * The fake runs one client. A player's message fires its hooks on the player's client; this delivers the
+   * stored message to the GM's client, as Foundry's socket does.
+   */
+  function receiveOnGmClient(message) {
+    game.user = gm;
+    Hooks.callAll("createChatMessage", message, {}, message.author.id);
   }
 
   it("gets a reply from the model, spoken by the actor", async () => {
@@ -163,6 +190,7 @@ describe("posting a message to an UnKenny actor", () => {
     assert.equal(reply.content, "My name is Bob.");
     assert.equal(reply.speaker.actor, robert.id);
     assert.equal(reply.getFlag("unkenny", CONVERSATION_FLAG), robert.id);
+    assert.equal(reply.getFlag("unkenny", REQUESTER_FLAG), gm.id);
     assert.deepEqual(llm.requests[0].body.messages, [
       { role: "system", content: "Your name is Bob." },
       { role: "user", content: "What is your name, Robert?" },
@@ -170,29 +198,179 @@ describe("posting a message to an UnKenny actor", () => {
     assertNoNotifications();
   });
 
-  it("whispers the reply to the user when the whisper prefix is set", async () => {
-    await game.settings.set("unkenny", "prefix", "whisper");
+  it("is answered by the GM's client exactly once, and never by the player's client", async () => {
     const alice = createUser("Alice", { current: true });
 
-    const { reply } = await postAndWaitForReply("What is your name, @bob?");
+    const request = await ui.chat.processMessage("What is your name, @bob?");
+    await settle();
+    assert.equal(llm.requests.length, 0, "the player's client asked the model");
+    assert.equal(request.getFlag("unkenny", CONVERSATION_FLAG), robert.id);
 
-    assert.deepEqual(reply.whisper, [alice.id]);
-    assert.equal(reply.content, "Hello there.");
+    receiveOnGmClient(request);
+    await waitFor(() => replies().length === 1);
+    await settle();
+
+    assert.equal(llm.requests.length, 1);
+    assert.equal(game.messages.size, 2);
+    const [reply] = replies();
+    assert.equal(reply.author, gm);
+    assert.equal(reply.getFlag("unkenny", REQUESTER_FLAG), alice.id);
+    const marker = (await reply.renderHTML()).querySelector(".message-content");
+    assert.match(marker.textContent, /Speaking with Alice/);
     assertNoNotifications();
   });
 
-  it("sends the earlier conversation with the next request", async () => {
-    llm.reply({ text: "My name is Bob." }, { text: "I live here." });
+  it("never answers a reply", async () => {
+    const { reply } = await postAndWaitForReply("What is your name, @bob?");
+
+    // The reply's own createChatMessage already ran on this (the GM's) client; deliver it once more.
+    receiveOnGmClient(reply);
+    await settle();
+
+    assert.equal(llm.requests.length, 1);
+    assert.equal(game.messages.size, 2);
+  });
+
+  it("warns the sender when no GM is online, and nobody asks the model", async () => {
+    createUser("Alice", { current: true });
+    gm.updateSource({ active: false });
+
+    await ui.chat.processMessage("What is your name, @bob?");
+    await settle();
+
+    assert.equal(llm.requests.length, 0);
+    assert.deepEqual(notifications("warn"), [
+      "Robert cannot answer: UnKenny replies are generated by a GM, and no GM is online.",
+    ]);
+  });
+
+  it("whispers the reply to the requesting player in whisper mode", async () => {
+    await game.settings.set("unkenny", "replyMode", "whisper");
+    const alice = createUser("Alice", { current: true });
+
+    const request = await ui.chat.processMessage("What is your name, @bob?");
+    receiveOnGmClient(request);
+    await waitFor(() => replies().length === 1);
+
+    assert.deepEqual(replies()[0].whisper, [alice.id]);
+    assert.equal(replies()[0].content, "Hello there.");
+    assertNoNotifications();
+  });
+
+  it("answers a whispered request to the same people by default", async () => {
+    const alice = createUser("Alice", { current: true });
+
+    const request = await ui.chat.processMessage("/w Gamemaster Psst, @bob.");
+    receiveOnGmClient(request);
+    await waitFor(() => replies().length === 1);
+
+    assert.deepEqual(request.whisper, [gm.id]);
+    assert.deepEqual(replies()[0].whisper, [alice.id, gm.id]);
+  });
+
+  it("sends the earlier conversation, as text, with the next request", async () => {
+    llm.reply(
+      { text: "My name is Bob.\nNice to meet you." },
+      { text: "I live here." },
+    );
     await postAndWaitForReply("What is your name, @bob?");
 
     await ui.chat.processMessage("Where do you live, @bob?");
-    await waitFor(() => game.messages.size === 4);
+    await waitFor(() => replies().length === 2);
 
     assert.deepEqual(llm.requests[1].body.messages, [
       { role: "system", content: "Your name is Bob." },
       { role: "user", content: "What is your name, @bob?" },
-      { role: "assistant", content: "My name is Bob." },
+      { role: "assistant", content: "My name is Bob.\nNice to meet you." },
       { role: "user", content: "Where do you live, Robert?" },
     ]);
+  });
+
+  it("does not let the model inject markup into the reply", async () => {
+    llm.reply({ text: '<img src="x" onerror="alert(1)">' });
+    const { reply } = await postAndWaitForReply("Hi, @bob.");
+    assert.equal(
+      reply.content,
+      "&lt;img src=&quot;x&quot; onerror=&quot;alert(1)&quot;&gt;",
+    );
+  });
+
+  describe("with Talking Actors", () => {
+    beforeEach(async () => {
+      game.modules.set("acd-talking-actors", {
+        id: "acd-talking-actors",
+        active: true,
+      });
+      // The settings were registered at i18nInit, before the module was active here; register them again so that
+      // "talk" is a valid choice.
+      registerGameParameters();
+    });
+
+    /**
+     * Behaves like Talking Actors 1.4.0 (scripts/chat-processor.js, chat-message-publisher.js): it handles
+     * "/talk" in the chatMessage hook, starts creating its own message from chatData.user and chatData.speaker
+     * without awaiting it and without flags, and returns false.
+     */
+    function fakeTalkingActors() {
+      const spoken = [];
+      Hooks.on("chatMessage", (_chatLog, text, chatData) => {
+        if (!text.startsWith("/talk ")) return true;
+        spoken.push(text);
+        ChatMessage.create({
+          user: chatData.user,
+          speaker: chatData.speaker,
+          content: `<span class="acd-ta-talked">${text.slice(6)}</span>`,
+        });
+        return false;
+      });
+      return spoken;
+    }
+
+    it("hands the reply to Talking Actors, and its message still ends up flagged", async () => {
+      await game.settings.set("unkenny", "replyMode", "talk");
+      const spoken = fakeTalkingActors();
+      const alice = createUser("Alice", { current: true });
+
+      const request = await ui.chat.processMessage("What is your name, @bob?");
+      receiveOnGmClient(request);
+      await waitFor(() => replies().length === 1);
+      await settle();
+
+      assert.deepEqual(spoken, ["/talk Hello there."]);
+      const [reply] = replies();
+      assert.equal(reply.speaker.actor, robert.id);
+      assert.equal(reply.getFlag("unkenny", CONVERSATION_FLAG), robert.id);
+      assert.equal(reply.getFlag("unkenny", REQUESTER_FLAG), alice.id);
+      assert.equal(llm.requests.length, 1, "the reply was answered");
+      assert.equal(game.messages.size, 2);
+      assertNoNotifications();
+    });
+
+    it("does not flag a later message spoken by the actor", async () => {
+      await game.settings.set("unkenny", "replyMode", "talk");
+      fakeTalkingActors();
+      await postAndWaitForReply("Hi, @bob.");
+
+      const manual = await ChatMessage.create({
+        content: "The GM speaks as Robert.",
+        speaker: ChatMessage.getSpeaker({ actor: robert }),
+      });
+
+      assert.deepEqual(manual.flags, {});
+    });
+
+    it("falls back to the default mode with one warning when Talking Actors is inactive", async () => {
+      await game.settings.set("unkenny", "replyMode", "talk");
+      game.modules.get("acd-talking-actors").active = false;
+
+      await postAndWaitForReply("Hi, @bob.");
+      await ui.chat.processMessage("Hi again, @bob.");
+      await waitFor(() => replies().length === 2);
+
+      assert.ok(replies().every((reply) => reply.whisper.length === 0));
+      assert.deepEqual(notifications("warn"), [
+        'The reply mode is "talk", which requires the Talking Actors module, but it is not active. Replies go to the same audience as the request instead.',
+      ]);
+    });
   });
 });

@@ -54,7 +54,7 @@ describe("UnKennySheet", () => {
     assert.deepEqual(selected(context.models), []);
     assert.equal(context.minNewTokens, undefined);
     assert.equal(context.maxNewTokens, undefined);
-    assert.deepEqual(selected(context.prefixes, "key"), ["none"]);
+    assert.deepEqual(selected(context.replyModes, "key"), [""]);
   });
 
   it("shows the data of an existing actor", async () => {
@@ -66,7 +66,7 @@ describe("UnKennySheet", () => {
           model: firstModel,
           minNewTokens: 1,
           maxNewTokens: 10,
-          prefix: "talk",
+          replyMode: "gm",
         },
       },
     });
@@ -78,10 +78,30 @@ describe("UnKennySheet", () => {
     assert.deepEqual(selected(context.models), [firstModel]);
     assert.equal(context.minNewTokens, 1);
     assert.equal(context.maxNewTokens, 10);
-    assert.deepEqual(selected(context.prefixes, "key"), ["talk"]);
+    assert.deepEqual(selected(context.replyModes, "key"), ["gm"]);
   });
 
-  it("follows a changed model or prefix in the form", async () => {
+  it("offers the world setting first, then the reply modes, with talk only while Talking Actors is active", async () => {
+    const keys = (await sheet.getData()).replyModes.map((mode) => mode.key);
+    assert.deepEqual(keys, ["", "default", "public", "whisper", "gm"]);
+
+    game.modules.set("acd-talking-actors", {
+      id: "acd-talking-actors",
+      active: true,
+    });
+    const withTalk = new UnKennySheet(actor);
+    const talkKeys = (await withTalk.getData()).replyModes.map((m) => m.key);
+    assert.deepEqual(talkKeys, [
+      "",
+      "default",
+      "public",
+      "whisper",
+      "gm",
+      "talk",
+    ]);
+  });
+
+  it("follows a changed model or reply mode in the form", async () => {
     await actor.setFlag("unkenny", "model", firstModel);
     const context = await sheet.getData();
 
@@ -89,11 +109,11 @@ describe("UnKennySheet", () => {
       target: { name: "model", value: secondModel },
     });
     await sheet._onChangeInput({
-      target: { name: "prefix", value: "whisper" },
+      target: { name: "replyMode", value: "whisper" },
     });
 
     assert.deepEqual(selected(context.models), [secondModel]);
-    assert.deepEqual(selected(context.prefixes, "key"), ["whisper"]);
+    assert.deepEqual(selected(context.replyModes, "key"), ["whisper"]);
   });
 
   it("stores the submitted form in the actor flags", async () => {
@@ -103,7 +123,7 @@ describe("UnKennySheet", () => {
       model: firstModel,
       minNewTokens: 1,
       maxNewTokens: 10,
-      prefix: "talk",
+      replyMode: "public",
     });
 
     assert.deepEqual(actor.flags.unkenny, {
@@ -112,7 +132,7 @@ describe("UnKennySheet", () => {
       model: firstModel,
       minNewTokens: 1,
       maxNewTokens: 10,
-      prefix: "talk",
+      replyMode: "public",
     });
     assert.deepEqual(notifications(), []);
   });
@@ -120,7 +140,7 @@ describe("UnKennySheet", () => {
   it("clears the actor flags when the form is emptied, and reports the missing alias", async () => {
     await actor.update({
       flags: {
-        unkenny: { model: firstModel, maxNewTokens: 10, prefix: "talk" },
+        unkenny: { model: firstModel, maxNewTokens: 10, replyMode: "gm" },
       },
     });
 
@@ -130,7 +150,7 @@ describe("UnKennySheet", () => {
       model: "",
       minNewTokens: null,
       maxNewTokens: null,
-      prefix: "none",
+      replyMode: "",
     });
 
     assert.deepEqual(actor.flags.unkenny, { alias: "", preamble: "" });
