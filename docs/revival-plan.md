@@ -6,16 +6,16 @@ Written 2026-11-28 from an analysis of this repository, `~/git/AssetAuditor`, th
 
 Decisions already taken:
 
-| Topic             | Decision                                                                                                                                                                                                                                                      |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Package manager   | **npm everywhere**, because npm now has a release-age cooldown (`min-release-age`, in days). `foundry_scripts` already made the switch (submodule at `228ecb1`); UnKenny still has to drop `pnpm-lock.yaml`.                                                  |
-| Node version      | Pinned by `foundry_scripts`: `setup.sh`/`update.sh` write the exact minimum Node version of the local Foundry installation (`FOUNDRY_LOCAL_INSTALLATION_PATH` in `.env`) into `.nvmrc` and refuse an npm older than 11.10.0.                                  |
-| LLM client        | **Drop the `openai` SDK.** Call the HTTP APIs with plain `fetch`.                                                                                                                                                                                             |
-| Who calls the LLM | **The active GM's client** (`game.users.activeGM`) generates and posts every reply.                                                                                                                                                                           |
-| Providers         | **OpenAI, Anthropic and Google Gemini**, plus the existing generic "custom model + base URL" (any OpenAI-compatible endpoint). Gemini is called through Google's OpenAI-compatible endpoint, so it shares the OpenAI adapter and needs no adapter of its own. |
-| Ollama            | **Removed completely**: `scripts/local_model.sh`, the "local" test mode, `RUN_LOCAL_TESTS`, the `llama3.2` test model, the VS Code launch configurations and every documentation mention.                                                                     |
-| Foundry versions  | **Exactly v14**: `"minimum": "14"`, `"verified": "14"`, `"maximum": "14"`.                                                                                                                                                                                    |
-| `/talk`           | The `talk` prefix belongs to the third-party module **Talking Actors** (`acd-talking-actors`, https://github.com/acd-jake/acd-talking-actors), not to Foundry core. It is kept as an option and documented as an optional integration with that module.       |
+| Topic             | Decision                                                                                                                                                                                                                                                                                                                                                                                          |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Package manager   | **npm everywhere**, because npm now has a release-age cooldown (`min-release-age`, in days). `foundry_scripts` already made the switch (submodule at `228ecb1`); UnKenny still has to drop `pnpm-lock.yaml`.                                                                                                                                                                                      |
+| Node version      | Pinned by `foundry_scripts`: `setup.sh`/`update.sh` write the exact minimum Node version of the local Foundry installation (`FOUNDRY_LOCAL_INSTALLATION_PATH` in `.env`) into `.nvmrc` and refuse an npm older than 11.10.0.                                                                                                                                                                      |
+| LLM client        | **Drop the `openai` SDK.** Call the HTTP APIs with plain `fetch`.                                                                                                                                                                                                                                                                                                                                 |
+| Who calls the LLM | **The active GM's client** (`game.users.activeGM`) generates and posts every reply.                                                                                                                                                                                                                                                                                                               |
+| Providers         | **OpenAI, Anthropic, Google Gemini and Mistral**, plus the existing generic "custom model + base URL" (any OpenAI-compatible endpoint). Gemini is called through Google's OpenAI-compatible endpoint and Mistral through its own chat completions endpoint, which follows OpenAI's, so both share the OpenAI adapter. Settings store a provider and a tier (low, medium, high), never a model ID. |
+| Ollama            | **Removed completely**: `scripts/local_model.sh`, the "local" test mode, `RUN_LOCAL_TESTS`, the `llama3.2` test model, the VS Code launch configurations and every documentation mention.                                                                                                                                                                                                         |
+| Foundry versions  | **Exactly v14**: `"minimum": "14"`, `"verified": "14"`, `"maximum": "14"`.                                                                                                                                                                                                                                                                                                                        |
+| `/talk`           | The `talk` prefix belongs to the third-party module **Talking Actors** (`acd-talking-actors`, https://github.com/acd-jake/acd-talking-actors), not to Foundry core. It is kept as an option and documented as an optional integration with that module.                                                                                                                                           |
 
 Each phase below is sized for one session, ends with green tests, and can be its own PR.
 Phases 0–2 are the maintainability work; 3–6 are the architecture rework; 7 is the release.
@@ -271,12 +271,33 @@ package, the CDN import and the test resolve hook for it are gone. Deviations an
   and `repetitionPenalty` settings, sheet fields and translation strings are gone. Phase 6 removes the old
   values. All three OpenAI models require `max_completion_tokens`.
 - `extraBody` was dropped from the table: no curated model needs it.
-- **Gemini is only partly verified.** The Google key in `.env` gets HTTP 429 (no quota) for every `gemini-4-*`
+- **Gemini was only partly verified** (resolved later, see below). The Google key in `.env` gets HTTP 429 (no quota) for every `gemini-4-*`
   generation. The free request validation showed that the endpoint knows the efforts
   `none, minimal, low, medium, high, xhigh`. Per model, the table uses the conservative `"low"`. Once the key
   has quota, run `scripts/probe-models.sh google gemini-4-argon gemini-4-neon gemini-4-carbon` and
   `LIVE_GENERATION=true npm run test:live`, then adjust the `GOOGLE` entry in `models.js`.
 - Live generation through the new code passes for all three OpenAI and both Anthropic models.
+- **Provider and tier instead of model IDs** (added after Phase 3, 2026-11-29). The `model` setting and actor
+  flag store a choice such as `"anthropic:low"` (tiers `low`, `medium`, `high`), or `"custom"` for the model
+  named in `customModel`. `models.js` maps each choice to the current model ID, so replacing a retired model
+  (Claude Haiku 5.5 → a later Haiku) is an edit of the table and no breaking change. An unknown choice, such
+  as a 2.x model ID, gives an error notification instead of being treated as a custom model. The custom
+  option is always offered and its label no longer contains the model name, so changing `customModel` no
+  longer needs a reload (finding J). Model labels drop the provider prefix ("Claude Haiku 5.5"); the
+  dropdown shows "Anthropic: Low (Claude Haiku 5.5)".
+- **Tiers** (verified 2026-11-29): Anthropic `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5`
+  (new); OpenAI luna, terra, sol; Gemini argon, neon, carbon; **Mistral** (new) `mistral-small-2603`,
+  `mistral-medium-2604`, `mistral-large-4-0`. Opus accepts the effort `low`. Mistral Small and Medium accept
+  only `none` and `high`, Large 4 only `low`, `medium` and `high`. Mistral's CORS preflight allows any origin
+  with `Authorization` and `Content-Type`.
+- Mistral's reasoning models answer with `content` as a list of parts (`thinking`, then `text`); the OpenAI
+  adapter joins the text parts. Mistral errors look like `{object: "error", message}`, where `message` is an
+  object for validation errors.
+- **Gemini is now verified**: the key has quota. All three models accept `reasoning_effort: "none"`, which
+  replaced the conservative `"low"`. Live generation passes for all twelve models.
+- `scripts/probe-models.sh` now covers all four providers (Anthropic through its Messages API) and, without
+  arguments, probes every curated model; `list-models.sh` and the live tests include Mistral
+  (`MISTRAL_API_KEY`, also a secret of the live workflow).
 - Still one `apiKey` for every provider until Phase 6. A curated model without a key now gets a notification
   ("No API key set for …") instead of a thrown error. A custom model without a key gets no `Authorization`
   header, where 2.x sent a placeholder key.
@@ -451,8 +472,8 @@ ChatMessage.getSpeaker({actor})})`; v14's `processMessage` accepts `speaker`, so
 ## Phase 6: settings, secrets and migration (one session)
 
 1. Settings:
-   - Remove `apiKey` and add `openaiApiKey`, `anthropicApiKey` and `geminiApiKey`; with
-     three providers, one key does not fit. (Custom endpoints keep using a separate
+   - Remove `apiKey` and add `openaiApiKey`, `anthropicApiKey`, `geminiApiKey` and
+     `mistralApiKey`; with four providers, one key does not fit. (Custom endpoints keep using a separate
      `customApiKey`, or none.)
    - Keep `baseUrl` and `customModel` (with `requiresReload`, finding J).
    - Remove `minNewTokens` (finding K).
@@ -469,8 +490,11 @@ ChatMessage.getSpeaker({actor})})`; v14's `processMessage` accepts `speaker`, so
    - The world scope remains acceptable only for custom endpoints that need no key.
 3. One-time migration on `ready`, GM only, versioned through a hidden `schemaVersion` world
    setting:
-   - Map removed model IDs (the 2.x `gpt-4.1-*`, `gpt-4o` and `gemini-2.5-flash-lite`) to
-     their successor on the same provider (so the copied key below still fits) or to "unset", in the world setting and in every actor's flags.
+   - Map the stored 2.x model IDs to a provider and tier on the same provider (so the copied
+     key below still fits): `gpt-4.1-nano` → `openai:low`, `gpt-4.1-mini` and `gpt-4o` →
+     `openai:medium`, `gemini-2.5-flash-lite` → `google:low`, an ID that equals `customModel`
+     → `custom`, anything else → "unset". In the world setting and in every actor's flags.
+     This is the last model migration: later model changes only edit the tier table.
    - Map `prefix` to `replyMode` (`whisper` → whisper to requester; `talk` → `talk`;
      `none` → default).
    - Remove the `minNewTokens`, `temperature` and `repetitionPenalty` flags, and the stored
@@ -497,14 +521,15 @@ ChatMessage.getSpeaker({actor})})`; v14's `processMessage` accepts `speaker`, so
    module.json, package.json and the release notes agree.
 4. `release_notes/3.0.0.md`. **BREAKING** items:
    - Foundry v14 only.
-   - The 2.x model IDs are replaced by current ones (automatic migration).
+   - Models are chosen by provider and tier; the stored 2.x model IDs are migrated
+     automatically.
    - API keys are now per provider (and per GM device, if the client scope is chosen).
    - A GM must be online for NPCs to answer.
    - `minNewTokens`, temperature and repetition penalty are removed; the prefix becomes the
      reply mode. Models always use their lowest reasoning effort.
    - `talk` is documented as requiring the Talking Actors module.
 
-   New items: Anthropic Claude support; no external CDN anymore.
+   New items: Anthropic Claude and Mistral support; no external CDN anymore.
 
 5. Run `check_localizations_consistency.sh` (new keys in `en.json` and `de.json`), update
    the README screenshots (the sheet changes visually), and update the model list section
@@ -515,7 +540,7 @@ ChatMessage.getSpeaker({actor})})`; v14's `processMessage` accepts `speaker`, so
      warning).
    - The context menu, clearing conversations, and the sheet.
    - A 2.x world upgraded to 3.0.0.
-   - One real call each to Anthropic, OpenAI and Gemini.
+   - One real call each to Anthropic, OpenAI, Gemini and Mistral.
 7. `foundry_scripts/release.sh`, then `--release`.
 
 ---
@@ -535,4 +560,5 @@ npm run test:live           # optional: models still exist and answer
   `engines`/`devEngines` to the new Node range, and run
   `scripts/check-foundry-api.sh <new install>`.
 - Model churn: the weekly `models-exist` run fails as soon as a curated model ID
-  disappears. Fix it by editing one table in `models.js` and one migration entry.
+  disappears. Fix it by pointing the tier at the successor in `models.js` (and running
+  `scripts/probe-models.sh` for its lowest effort); worlds keep their choice, so no migration.

@@ -4,7 +4,7 @@
 // (see test/live/env.mjs); providers without a key are skipped.
 //
 //   scripts/list-models.sh            # every provider, every model
-//   scripts/list-models.sh gpt-5 gemini claude   # only IDs containing one of these words
+//   scripts/list-models.sh gpt-6 gemini claude mistral   # only IDs containing one of these words
 //   scripts/list-models.sh --details  # also print Anthropic's capability objects
 import { keys } from "../test/live/env.mjs";
 
@@ -37,6 +37,15 @@ const providers = {
     return body.data.map((model) => ({
       id: model.id.replace(/^models\//, ""),
     }));
+  },
+  async mistral() {
+    const body = await getJson("https://api.mistral.ai/v1/models", {
+      authorization: `Bearer ${keys.mistral}`,
+    });
+    // Mistral lists every alias as a model of its own; only chat models are of interest.
+    return body.data
+      .filter((model) => model.capabilities?.completion_chat)
+      .map((model) => ({ id: model.id }));
   },
   async anthropic() {
     const models = [];

@@ -1,11 +1,13 @@
 #!/bin/bash
-# Finds out which request parameters OpenAI-compatible models (OpenAI or Google Gemini) accept: the valid
-# reasoning_effort values (the lowest one goes into the table) and max_tokens vs. max_completion_tokens. Use it
-# to fill in a model's entry in src/scripts/models.js. Needs API keys in .env (see scripts/list-models.sh).
+# Finds out which request parameters models accept: the valid reasoning effort values (the lowest one goes
+# into the table) and, for the OpenAI-compatible providers (OpenAI, Google Gemini, Mistral), max_tokens vs.
+# max_completion_tokens. Anthropic is probed through its Messages API. Use it to fill in a model's entry in
+# src/scripts/models.js. Needs API keys in .env (see scripts/list-models.sh).
 #
 # It sends about eight tiny generations per model, so it costs a fraction of a cent per model.
 #
-# Usage: scripts/probe-models.sh <openai|google> <model> ...
+# Usage: scripts/probe-models.sh [<openai|google|mistral|anthropic> <model> ...]
+#   Without arguments, it probes every curated model of every provider that has a key.
 
 set -e
 

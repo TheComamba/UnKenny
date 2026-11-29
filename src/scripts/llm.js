@@ -1,5 +1,5 @@
 import { collectChatMessages } from "./collecting-chat-messages.js";
-import { getModelCapabilities } from "./models.js";
+import { CUSTOM_CHOICE, getModelCapabilities } from "./models.js";
 import {
   buildAnthropicMessagesRequest,
   parseAnthropicMessagesResponse,
@@ -14,17 +14,8 @@ const REQUEST_TIMEOUT_MS = 60_000;
 const DEFAULT_RETRY_DELAY_MS = 1_000;
 const MAX_RETRY_DELAY_MS = 10_000;
 
-const PROVIDER_NAMES = {
-  openai: "OpenAI",
-  google: "Google Gemini",
-  anthropic: "Anthropic",
-  custom: "Custom endpoint",
-};
-
 const ADAPTERS = {
   openai: [buildOpenAiChatRequest, parseOpenAiChatResponse],
-  google: [buildOpenAiChatRequest, parseOpenAiChatResponse],
-  custom: [buildOpenAiChatRequest, parseOpenAiChatResponse],
   anthropic: [buildAnthropicMessagesRequest, parseAnthropicMessagesResponse],
 };
 
@@ -94,9 +85,18 @@ function reportRequestError(providerName, status, message) {
 }
 
 function providerErrorMessage(json) {
-  // OpenAI and Anthropic answer `{error: {message}}`, Gemini sometimes `[{error: {message}}]`.
+  // OpenAI and Anthropic answer `{error: {message}}`, Gemini sometimes `[{error: {message}}]`, Mistral
+  // `{object: "error", message}`, where the message is an object for a request that fails validation.
   const error = Array.isArray(json) ? json[0]?.error : json?.error;
-  return typeof error?.message === "string" ? error.message : undefined;
+  if (typeof error?.message === "string") {
+    return error.message;
+  }
+  if (json?.object === "error" && json.message != null) {
+    return typeof json.message === "string"
+      ? json.message
+      : JSON.stringify(json.message);
+  }
+  return undefined;
 }
 
 function retryDelay(response) {
@@ -177,16 +177,27 @@ function escapeHtml(text) {
 }
 
 /**
- * Sends the conversation to the model named in `parameters.model`.
+ * Sends the conversation to the model chosen in `parameters.model` (see models.js; for "custom", the model
+ * named in `parameters.customModel`).
  * @returns {Promise<string|undefined>} The HTML-escaped reply ("" if the model wrote nothing), or undefined
  *   after an error was reported.
  */
 async function getResponseFromLlm(parameters, messages) {
-  const model = getModelCapabilities(parameters?.model);
-  if (!model) {
+  if (!parameters?.model) {
     return;
   }
-  const providerName = PROVIDER_NAMES[model.provider];
+  const model = getModelCapabilities(parameters.model, parameters.customModel);
+  if (!model) {
+    const errorMessage =
+      parameters.model === CUSTOM_CHOICE
+        ? game.i18n.localize("unkenny.llm.noCustomModel")
+        : game.i18n.format("unkenny.llm.unknownModel", {
+            model: String(parameters.model),
+          });
+    ui.notifications.error(errorMessage);
+    return;
+  }
+  const providerName = model.providerName;
   if (model.provider !== "custom" && !parameters.apiKey) {
     const errorMessage = game.i18n.format("unkenny.llm.noApiKey", {
       provider: providerName,
@@ -196,7 +207,7 @@ async function getResponseFromLlm(parameters, messages) {
     return;
   }
 
-  const [buildRequest, parseResponse] = ADAPTERS[model.provider];
+  const [buildRequest, parseResponse] = ADAPTERS[model.adapter];
   const request = buildRequest({ model, parameters, messages });
   if (!request) {
     ui.notifications.error(game.i18n.localize("unkenny.llm.noUrl"));

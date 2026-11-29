@@ -3,7 +3,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { keys, skipWithoutKey } from "./env.mjs";
-import { getModelsByType } from "../../src/scripts/models.js";
+import { getCuratedModels } from "../../src/scripts/models.js";
 
 async function getJson(url, headers) {
   const response = await fetch(url, {
@@ -32,6 +32,12 @@ const listModels = {
     );
     return body.data.map((model) => model.id.replace(/^models\//, ""));
   },
+  async mistral() {
+    const body = await getJson("https://api.mistral.ai/v1/models", {
+      authorization: `Bearer ${keys.mistral}`,
+    });
+    return body.data.map((model) => model.id);
+  },
   async anthropic() {
     const ids = [];
     let after = "";
@@ -48,13 +54,18 @@ const listModels = {
 };
 
 describe("curated models exist", () => {
+  it("every provider of the table is listed", () => {
+    const providers = new Set(getCuratedModels().map((m) => m.provider));
+    assert.deepEqual([...providers].sort(), Object.keys(listModels).sort());
+  });
   for (const provider of Object.keys(listModels)) {
     it(provider, { skip: skipWithoutKey(provider) }, async () => {
       const available = new Set(await listModels[provider]());
       assert.ok(available.size > 0, "the provider listed no models");
-      const missing = getModelsByType(provider).filter(
-        (id) => !available.has(id),
-      );
+      const missing = getCuratedModels()
+        .filter((model) => model.provider === provider)
+        .map((model) => model.id)
+        .filter((id) => !available.has(id));
       assert.deepEqual(
         missing,
         [],

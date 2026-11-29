@@ -94,7 +94,7 @@ describe("triggerResponse", () => {
   });
 
   it("asks the model and posts its reply as the actor", async () => {
-    await game.settings.set("unkenny", "model", "gpt-6-luna");
+    await game.settings.set("unkenny", "model", "openai:low");
     await game.settings.set("unkenny", "baseUrl", llm.baseUrl);
     await game.settings.set("unkenny", "apiKey", "test-key");
     const actor = createActor("John Doe", {
@@ -113,7 +113,7 @@ describe("triggerResponse", () => {
   });
 
   it("reports an error when the model returns no text", async () => {
-    await game.settings.set("unkenny", "model", "gpt-6-luna");
+    await game.settings.set("unkenny", "model", "openai:low");
     await game.settings.set("unkenny", "baseUrl", llm.baseUrl);
     await game.settings.set("unkenny", "apiKey", "test-key");
     const actor = createActor("John Doe", { alias: "jd", preamble: "Hi." });

@@ -31,7 +31,7 @@ describe("prefixResponse", () => {
 
   beforeEach(async () => {
     registerGameParameters();
-    await game.settings.set("unkenny", "model", "gpt-6-luna");
+    await game.settings.set("unkenny", "model", "openai:low");
     actor = createActor("Kenny", { preamble: "preamble" });
   });
 

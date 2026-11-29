@@ -1,117 +1,159 @@
 // The curated models and what each one accepts. The request code (llm.js and providers/) and the UI read
-// this one table. When a provider retires or adds a model, edit it here; `scripts/list-models.sh` lists the
-// current IDs and `scripts/probe-models.sh` finds out which parameters an OpenAI-compatible model accepts.
+// this one table.
+//
+// Settings and actor flags never store a model ID. They store a choice: a provider and a tier, such as
+// "anthropic:low", or "custom" for the model named in the `customModel` setting. When a provider retires or
+// adds a model, point the tier at the new ID here; worlds keep their choice, so no migration is needed.
+// `scripts/list-models.sh` lists the current IDs and `scripts/probe-models.sh` finds out which parameters a
+// model accepts.
 //
 // UnKenny sends no sampling parameters (temperature, frequency penalty), and always the lowest reasoning
 // effort: NPC chat rarely benefits from reasoning, and thinking tokens use up the reply's token budget.
 //
-// Fields:
-//   provider         "openai", "google" (Gemini, through its OpenAI-compatible endpoint),
-//                    "anthropic" or "custom" (any OpenAI-compatible endpoint).
+// Provider fields:
+//   name             Shown in the UI and in error messages.
+//   adapter          "anthropic" (Messages API) or "openai" (chat completions, see providers/).
 //   tokenParam       Name of the reply length limit in the request body.
-//   reasoningEffort  The lowest reasoning effort the model accepts, in the provider's own spelling; it is
-//                    sent with every request. null sends none.
+//   reasoningEffort  The lowest reasoning effort the models accept, in the provider's own spelling; it is
+//                    sent with every request. null sends none. A model can override it.
+//   models           One model per tier: {id, label}.
 //
 // Verified on 2026-11-29 with the two scripts above, except where noted.
 
-const ANTHROPIC = {
-  provider: "anthropic",
-  tokenParam: "max_tokens",
-  // Always sent: the API default (`medium` on Claude Haiku 5.5) is higher.
-  reasoningEffort: "low",
-};
+const TIERS = ["low", "medium", "high"];
 
-const OPENAI = {
-  provider: "openai",
-  tokenParam: "max_completion_tokens",
-  reasoningEffort: "none",
-};
+const CUSTOM_CHOICE = "custom";
 
-// The Gemini key used on 2026-11-29 had no quota for these models, so only the request validation could be
-// checked: the endpoint lists the efforts none, minimal, low, medium, high and xhigh. Which of them each
-// model accepts is not verified yet; "low" is the lowest one every Gemini reasoning model has accepted so far.
-const GOOGLE = {
-  provider: "google",
-  tokenParam: "max_tokens",
-  reasoningEffort: "low",
-};
-
-const MODELS = [
-  {
-    id: "claude-haiku-5-5",
-    label: "Anthropic: Claude Haiku 5.5",
-    ...ANTHROPIC,
-  },
-  {
-    id: "claude-sonnet-5-5",
-    label: "Anthropic: Claude Sonnet 5.5",
-    ...ANTHROPIC,
-  },
-  { id: "gpt-6-luna", label: "OpenAI: GPT-6 Luna", ...OPENAI },
-  { id: "gpt-6.1-terra", label: "OpenAI: GPT-6.1 Terra", ...OPENAI },
-  {
-    id: "gpt-6.2-sol",
-    label: "OpenAI: GPT-6.2 Sol",
-    ...OPENAI,
+const PROVIDERS = {
+  anthropic: {
+    name: "Anthropic",
+    adapter: "anthropic",
+    tokenParam: "max_tokens",
+    // Always sent: the API default (`medium` on Claude Haiku 5.5) is higher.
     reasoningEffort: "low",
+    models: {
+      low: { id: "claude-haiku-5-5", label: "Claude Haiku 5.5" },
+      medium: { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
+      high: { id: "claude-opus-5-5", label: "Claude Opus 5.5" },
+    },
   },
-  { id: "gemini-4-argon", label: "Google: Gemini 4 Argon", ...GOOGLE },
-  { id: "gemini-4-neon", label: "Google: Gemini 4 Neon", ...GOOGLE },
-  { id: "gemini-4-carbon", label: "Google: Gemini 4 Carbon", ...GOOGLE },
-];
+  openai: {
+    name: "OpenAI",
+    adapter: "openai",
+    tokenParam: "max_completion_tokens",
+    reasoningEffort: "none",
+    models: {
+      low: { id: "gpt-6-luna", label: "GPT-6 Luna" },
+      medium: { id: "gpt-6.1-terra", label: "GPT-6.1 Terra" },
+      high: {
+        id: "gpt-6.2-sol",
+        label: "GPT-6.2 Sol",
+        reasoningEffort: "low",
+      },
+    },
+  },
+  // Through Google's OpenAI-compatible endpoint.
+  google: {
+    name: "Google Gemini",
+    adapter: "openai",
+    tokenParam: "max_tokens",
+    reasoningEffort: "none",
+    models: {
+      low: { id: "gemini-4-argon", label: "Gemini 4 Argon" },
+      medium: { id: "gemini-4-neon", label: "Gemini 4 Neon" },
+      high: { id: "gemini-4-carbon", label: "Gemini 4 Carbon" },
+    },
+  },
+  // Through Mistral's chat completions endpoint, which follows OpenAI's. Small and Medium accept only the
+  // efforts none and high, Large 4 only low, medium and high.
+  mistral: {
+    name: "Mistral",
+    adapter: "openai",
+    tokenParam: "max_tokens",
+    reasoningEffort: "none",
+    models: {
+      low: { id: "mistral-small-2603", label: "Mistral Small 4" },
+      medium: { id: "mistral-medium-2604", label: "Mistral Medium 3.5" },
+      high: {
+        id: "mistral-large-4-0",
+        label: "Mistral Large 4",
+        reasoningEffort: "low",
+      },
+    },
+  },
+};
 
-const MODELS_BY_ID = new Map(MODELS.map((model) => [model.id, model]));
+function modelEntry(provider, tier) {
+  const { models, ...defaults } = PROVIDERS[provider];
+  const { id, label, ...overrides } = models[tier];
+  return {
+    choice: `${provider}:${tier}`,
+    provider,
+    providerName: defaults.name,
+    adapter: defaults.adapter,
+    tier,
+    id,
+    label,
+    tokenParam: defaults.tokenParam,
+    reasoningEffort: defaults.reasoningEffort,
+    ...overrides,
+  };
+}
+
+/** Every curated model, as a capability entry (see `getModelCapabilities`). */
+function getCuratedModels() {
+  return Object.keys(PROVIDERS).flatMap((provider) =>
+    TIERS.map((tier) => modelEntry(provider, tier)),
+  );
+}
 
 // A custom model can be anything. An endpoint without reasoning would reject `reasoning_effort`, so none is
 // sent, and the endpoint uses its own default.
 function customModelCapabilities(id) {
   return {
-    id,
-    label: "Custom Model: " + id,
+    choice: CUSTOM_CHOICE,
     provider: "custom",
+    providerName: "Custom endpoint",
+    adapter: "openai",
+    tier: null,
+    id,
+    label: id,
     tokenParam: "max_tokens",
     reasoningEffort: null,
   };
 }
 
-/** The table entry for a model ID; any ID that is not curated is treated as a custom model. */
-function getModelCapabilities(modelId) {
-  if (!modelId) {
+/**
+ * The capability entry for a stored choice ("anthropic:low", or "custom" with the custom model's ID).
+ * @returns {object|null} null when nothing is chosen, the choice is unknown (for example a model ID stored by
+ *   UnKenny 2.x), or "custom" has no model name.
+ */
+function getModelCapabilities(choice, customModel) {
+  if (choice === CUSTOM_CHOICE) {
+    return customModel ? customModelCapabilities(customModel) : null;
+  }
+  const [provider, tier] = String(choice ?? "").split(":");
+  if (!Object.hasOwn(PROVIDERS, provider) || !TIERS.includes(tier)) {
     return null;
   }
-  return MODELS_BY_ID.get(modelId) ?? customModelCapabilities(modelId);
+  return modelEntry(provider, tier);
 }
 
+/** The choices for the model setting and the sheet: choice → shown text. */
 function getModelToTextMap() {
-  let modelToTextMap = {};
-  for (const model of MODELS) {
-    modelToTextMap[model.id] = model.label;
+  const map = {};
+  for (const model of getCuratedModels()) {
+    const tier = game.i18n.localize(`unkenny.models.tier.${model.tier}`);
+    map[model.choice] = `${model.providerName}: ${tier} (${model.label})`;
   }
-  const customModel = game.settings.get("unkenny", "customModel");
-  if (!customModel) {
-    return modelToTextMap;
-  }
-  modelToTextMap[customModel] = customModelCapabilities(customModel).label;
-  return modelToTextMap;
-}
-
-function getModelsByType(modelType) {
-  if (modelType === "custom") {
-    const customModel = game.settings.get("unkenny", "customModel");
-    return customModel ? [customModel] : [];
-  }
-  return MODELS.filter((model) => model.provider === modelType).map(
-    (model) => model.id,
-  );
-}
-
-function getModelType(model) {
-  return getModelCapabilities(model)?.provider ?? "custom";
+  map[CUSTOM_CHOICE] = game.i18n.localize("unkenny.models.custom");
+  return map;
 }
 
 export {
+  CUSTOM_CHOICE,
+  TIERS,
+  getCuratedModels,
   getModelCapabilities,
   getModelToTextMap,
-  getModelType,
-  getModelsByType,
 };

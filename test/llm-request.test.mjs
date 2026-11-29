@@ -40,7 +40,7 @@ const withoutSystem = messages.slice(1);
 
 function parameters(overrides = {}) {
   return {
-    model: "gpt-6-luna",
+    model: "openai:low",
     apiKey: "test-key",
     baseUrl: llm.baseUrl,
     maxNewTokens: 128,
@@ -74,7 +74,7 @@ describe("OpenAI chat completions", () => {
   });
 
   it("sends each model its own lowest effort", async () => {
-    await ask({ model: "gpt-6.2-sol" });
+    await ask({ model: "openai:high" });
     assert.deepEqual(llm.requests[0].body, {
       model: "gpt-6.2-sol",
       messages,
@@ -85,13 +85,13 @@ describe("OpenAI chat completions", () => {
   });
 
   it("sends Gemini models max_tokens and their lowest effort", async () => {
-    await ask({ model: "gemini-4-argon" });
+    await ask({ model: "google:low" });
     assert.equal(llm.requests[0].path, "/v1/chat/completions");
     assert.deepEqual(llm.requests[0].body, {
       model: "gemini-4-argon",
       messages,
       max_tokens: 128,
-      reasoning_effort: "low",
+      reasoning_effort: "none",
     });
     assertNoNotifications();
   });
@@ -104,9 +104,56 @@ describe("OpenAI chat completions", () => {
   });
 });
 
+describe("Mistral chat completions", () => {
+  it("sends max_tokens and the lowest effort to Mistral's endpoint", async () => {
+    llm.reply({ text: "I am Bob." });
+
+    assert.equal(await ask({ model: "mistral:low" }), "I am Bob.");
+
+    const request = llm.requests[0];
+    assert.equal(request.path, "/v1/chat/completions");
+    assert.equal(request.headers.authorization, "Bearer test-key");
+    assert.deepEqual(request.body, {
+      model: "mistral-small-2603",
+      messages,
+      max_tokens: 128,
+      reasoning_effort: "none",
+    });
+    assertNoNotifications();
+  });
+
+  it("sends Mistral Large its own lowest effort", async () => {
+    await ask({ model: "mistral:high" });
+    assert.equal(llm.requests[0].body.model, "mistral-large-4-0");
+    assert.equal(llm.requests[0].body.reasoning_effort, "low");
+  });
+
+  it("reports Mistral's error format", async () => {
+    llm.reply({
+      status: 401,
+      body: { object: "error", message: "Unauthorized", type: "auth" },
+    });
+    assert.equal(await ask({ model: "mistral:low" }), undefined);
+    assert.deepEqual(notifications("error"), [
+      "Mistral request failed (HTTP 401): Unauthorized",
+    ]);
+  });
+
+  it("reports a Mistral validation error, whose message is an object", async () => {
+    llm.reply({
+      status: 422,
+      body: { object: "error", message: { detail: [{ msg: "bad" }] } },
+    });
+    assert.equal(await ask({ model: "mistral:low" }), undefined);
+    assert.deepEqual(notifications("error"), [
+      'Mistral request failed (HTTP 422): {"detail":[{"msg":"bad"}]}',
+    ]);
+  });
+});
+
 describe("custom OpenAI-compatible models", () => {
   it("sends no reasoning effort, and no key header without a key", async () => {
-    await ask({ model: "my-local-model", apiKey: "" });
+    await ask({ model: "custom", customModel: "my-local-model", apiKey: "" });
 
     assert.equal(llm.requests[0].headers.authorization, undefined);
     assert.deepEqual(llm.requests[0].body, {
@@ -119,7 +166,11 @@ describe("custom OpenAI-compatible models", () => {
 
   it("reports a missing base URL without sending anything", async () => {
     assert.equal(
-      await ask({ model: "my-local-model", baseUrl: "" }),
+      await ask({
+        model: "custom",
+        customModel: "my-local-model",
+        baseUrl: "",
+      }),
       undefined,
     );
     assert.equal(llm.requests.length, 0);
@@ -130,10 +181,16 @@ describe("custom OpenAI-compatible models", () => {
 });
 
 describe("Anthropic messages", () => {
+  it("sends Claude Opus for the high tier", async () => {
+    await ask({ model: "anthropic:high" });
+    assert.equal(llm.requests[0].body.model, "claude-opus-5-5");
+    assert.deepEqual(llm.requests[0].body.output_config, { effort: "low" });
+  });
+
   it("sends the system prompt top-level, the lowest effort, and the browser headers", async () => {
     llm.reply({ text: "I am Bob." });
 
-    assert.equal(await ask({ model: "claude-haiku-5-5" }), "I am Bob.");
+    assert.equal(await ask({ model: "anthropic:low" }), "I am Bob.");
 
     const request = llm.requests[0];
     assert.equal(request.path, "/v1/messages");
@@ -156,9 +213,9 @@ describe("Anthropic messages", () => {
 
   it("reports a refusal", async () => {
     llm.reply({ refusal: true });
-    assert.equal(await ask({ model: "claude-haiku-5-5" }), undefined);
+    assert.equal(await ask({ model: "anthropic:low" }), undefined);
     assert.deepEqual(notifications("error"), [
-      "Anthropic: Claude Haiku 5.5 declined to answer.",
+      "Claude Haiku 5.5 declined to answer.",
     ]);
   });
 
@@ -167,7 +224,7 @@ describe("Anthropic messages", () => {
       status: 400,
       message: "temperature: Extra inputs are not permitted",
     });
-    assert.equal(await ask({ model: "claude-haiku-5-5" }), undefined);
+    assert.equal(await ask({ model: "anthropic:low" }), undefined);
     assert.deepEqual(notifications("error"), [
       "Anthropic request failed (HTTP 400): temperature: Extra inputs are not permitted",
     ]);
@@ -175,7 +232,12 @@ describe("Anthropic messages", () => {
 });
 
 describe("missing API key", () => {
-  for (const model of ["gpt-6-luna", "gemini-4-neon", "claude-haiku-5-5"]) {
+  for (const model of [
+    "openai:low",
+    "google:medium",
+    "anthropic:low",
+    "mistral:low",
+  ]) {
     it(`is reported for ${model} without sending anything`, async () => {
       assert.equal(await ask({ model, apiKey: "" }), undefined);
       assert.equal(llm.requests.length, 0);
@@ -214,7 +276,7 @@ describe("errors and retries", () => {
       { text: "too late" },
     );
 
-    assert.equal(await ask({ model: "claude-haiku-5-5" }), undefined);
+    assert.equal(await ask({ model: "anthropic:low" }), undefined);
     assert.equal(llm.requests.length, 2);
     assert.deepEqual(notifications("error"), [
       "Anthropic request failed (HTTP 529): Overloaded",
@@ -231,7 +293,11 @@ describe("errors and retries", () => {
 
   it("reports an endpoint that cannot be reached", async () => {
     assert.equal(
-      await ask({ model: "my-local-model", baseUrl: "http://127.0.0.1:1/v1" }),
+      await ask({
+        model: "custom",
+        customModel: "my-local-model",
+        baseUrl: "http://127.0.0.1:1/v1",
+      }),
       undefined,
     );
     const errors = notifications("error");
@@ -243,13 +309,30 @@ describe("errors and retries", () => {
     llm.reply({ refusal: true });
     assert.equal(await ask(), undefined);
     assert.deepEqual(notifications("error"), [
-      "OpenAI: GPT-6 Luna declined to answer.",
+      "GPT-6 Luna declined to answer.",
     ]);
   });
 
   it("returns nothing without a model", async () => {
     assert.equal(await ask({ model: null }), undefined);
     assert.equal(llm.requests.length, 0);
+    assertNoNotifications();
+  });
+
+  it("reports an unknown model choice, such as a model ID stored by 2.x", async () => {
+    assert.equal(await ask({ model: "gpt-4.1-nano" }), undefined);
+    assert.equal(llm.requests.length, 0);
+    assert.deepEqual(notifications("error"), [
+      `The model choice "gpt-4.1-nano" is not known. Choose a model in the settings or on the actor's UnKenny sheet.`,
+    ]);
+  });
+
+  it("reports a custom choice without a custom model name", async () => {
+    assert.equal(await ask({ model: "custom", customModel: "" }), undefined);
+    assert.equal(llm.requests.length, 0);
+    assert.deepEqual(notifications("error"), [
+      '"Custom model" is chosen, but no custom model name is set.',
+    ]);
   });
 });
 
@@ -270,9 +353,9 @@ describe("reply handling", () => {
 
   it("returns a reply cut off at the token limit, with a warning", async () => {
     llm.reply({ text: "I am", truncated: true });
-    assert.equal(await ask({ model: "claude-haiku-5-5" }), "I am");
+    assert.equal(await ask({ model: "anthropic:low" }), "I am");
     assert.deepEqual(notifications("warn"), [
-      "The reply of Anthropic: Claude Haiku 5.5 was cut off at the maximum number of new tokens (128). Increase it if replies end mid-sentence.",
+      "The reply of Claude Haiku 5.5 was cut off at the maximum number of new tokens (128). Increase it if replies end mid-sentence.",
     ]);
   });
 
@@ -280,7 +363,7 @@ describe("reply handling", () => {
     llm.reply({ empty: true, truncated: true });
     assert.equal(await ask(), "");
     assert.deepEqual(notifications("warn"), [
-      "OpenAI: GPT-6 Luna used up all 128 new tokens before writing a reply, probably on reasoning. Increase the maximum number of new tokens.",
+      "GPT-6 Luna used up all 128 new tokens before writing a reply, probably on reasoning. Increase the maximum number of new tokens.",
     ]);
   });
 
@@ -298,7 +381,7 @@ describe("request builders", () => {
   it("uses Anthropic's own URL, and leaves out an empty system prompt and a missing effort", () => {
     const request = buildAnthropicMessagesRequest({
       model: {
-        ...getModelCapabilities("claude-haiku-5-5"),
+        ...getModelCapabilities("anthropic:low"),
         reasoningEffort: null,
       },
       parameters: { apiKey: "k", maxNewTokens: 10 },
@@ -313,22 +396,26 @@ describe("request builders", () => {
   });
 
   it("uses each OpenAI-compatible provider's own URL, without a trailing slash from the setting", () => {
-    const build = (model, baseUrl) =>
+    const build = (choice, baseUrl) =>
       buildOpenAiChatRequest({
-        model: getModelCapabilities(model),
+        model: getModelCapabilities(choice, "my-model"),
         parameters: { apiKey: "k", maxNewTokens: 10, baseUrl },
         messages: plain,
       }).url;
     assert.equal(
-      build("gpt-6-luna"),
+      build("openai:low"),
       "https://api.openai.com/v1/chat/completions",
     );
     assert.equal(
-      build("gemini-4-argon"),
+      build("google:low"),
       "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
     );
     assert.equal(
-      build("my-model", "http://host/v1/"),
+      build("mistral:low"),
+      "https://api.mistral.ai/v1/chat/completions",
+    );
+    assert.equal(
+      build("custom", "http://host/v1/"),
       "http://host/v1/chat/completions",
     );
   });
@@ -351,5 +438,28 @@ describe("response parsers", () => {
       stop_reason: "end_turn",
     });
     assert.equal(reply.text, "I am Bob.");
+  });
+
+  it("join the text parts of a Mistral reasoning reply and skip the thinking", () => {
+    const reply = parseOpenAiChatResponse({
+      choices: [
+        {
+          finish_reason: "stop",
+          message: {
+            role: "assistant",
+            content: [
+              { type: "thinking", thinking: [{ type: "text", text: "Hm." }] },
+              { type: "text", text: "I am " },
+              { type: "text", text: "Bob." },
+            ],
+          },
+        },
+      ],
+    });
+    assert.deepEqual(reply, {
+      text: "I am Bob.",
+      truncated: false,
+      refusal: false,
+    });
   });
 });

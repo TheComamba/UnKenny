@@ -14,6 +14,7 @@
 //   { refusal: true }             the model declined (OpenAI `message.refusal` / Anthropic stop_reason "refusal")
 //   { status, message }           an HTTP error with the provider's error body
 //   { status, retryAfter }        ... with a `retry-after` header (seconds)
+//   { status, body }              ... with this error body instead (for providers with their own format)
 //   { malformed: true }           HTTP 200 whose body is not JSON
 import { createServer } from "node:http";
 
@@ -121,7 +122,8 @@ export async function startLlmServer() {
     if (response.status)
       return send(
         response.status,
-        errorBody(req.url, response.status, response.message ?? "Fake error"),
+        response.body ??
+          errorBody(req.url, response.status, response.message ?? "Fake error"),
         "application/json",
         response.retryAfter === undefined
           ? {}
