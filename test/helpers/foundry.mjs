@@ -440,7 +440,13 @@ class FakeHooks {
   }
 
   callAll(hook, ...args) {
-    this.#run(hook, args, false);
+    // client/game.mjs: Foundry calls "init" before it loads the translations (then "i18nInit").
+    i18n.loaded = hook !== "init";
+    try {
+      this.#run(hook, args, false);
+    } finally {
+      i18n.loaded = true;
+    }
     return true;
   }
 }
@@ -508,6 +514,9 @@ const english = JSON.parse(
 );
 
 function lookup(key) {
+  // Foundry would return the key itself.
+  if (!i18n.loaded)
+    throw new Error(`"${key}" was localized before the translations loaded.`);
   if (!(key in english)) throw new Error(`Missing translation key: ${key}`);
   return english[key];
 }
@@ -515,6 +524,7 @@ function lookup(key) {
 /** Strict on purpose: a typo in a key or placeholder is a test failure, not a silently broken string. */
 const i18n = {
   lang: "en",
+  loaded: true,
   translations: english,
   has: (key) => key in english,
   localize(key, ...rest) {

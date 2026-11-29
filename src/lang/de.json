@@ -40,6 +40,8 @@
   "unkenny.settings.modelDescription": "Das Standardmodell, mit dem UnKenny-Akteure Antworten generieren: ein Anbieter und eine Stufe. Niedrig ist am schnellsten und günstigsten, Hoch am leistungsfähigsten. Wenn der Anbieter ein neueres Modell veröffentlicht, aktualisiert UnKenny das Modell hinter der Stufe.\nJeder Anbieter benötigt einen API-Schlüssel. \"Benutzerdefiniertes Modell\" verwendet das unten genannte Modell unter der unten angegebenen Basis-URL.",
   "unkenny.settings.baseUrl": "Basis URL für OpenAI API",
   "unkenny.settings.baseUrlDescription": "Hier kann die Basis-URL für die Modelle überschrieben werden, die die OpenAI API verwenden.",
+  "unkenny.settings.customModel": "Benutzerdefiniertes Modell",
+  "unkenny.settings.customModelDescription": "Der Name des Modells, das verwendet wird, wenn \"Benutzerdefiniertes Modell\" gewählt ist, für jeden OpenAI-kompatiblen Endpunkt (die Basis-URL wird unten festgelegt).",
   "unkenny.settings.apiKey": "API-Schlüssel",
   "unkenny.settings.apiKeyDescription": "Vermutlich benötigen die von dir verwendeten Modelle einen API-Schlüssel. Den kannst du hier angeben.\nZusätzlich muss dein Konto möglicherweise ein positives Guthaben haben.",
   "unkenny.settings.minNewTokens": "Minimale Anzahl neuer Token",

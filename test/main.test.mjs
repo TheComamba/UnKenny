@@ -44,14 +44,16 @@ describe("main.js", () => {
 });
 
 describe("setupHooks", () => {
-  it("registers every LLM parameter with its default on init", () => {
+  it("registers every LLM parameter with its default once the translations load", () => {
     Hooks.callAll("init");
+    Hooks.callAll("i18nInit");
     for (const [key, value] of Object.entries(llmParametersAndDefaults()))
       assert.equal(game.settings.get("unkenny", key), value, key);
   });
 
   it("registers no other UnKenny settings", () => {
     Hooks.callAll("init");
+    Hooks.callAll("i18nInit");
     const keys = [...game.settings.settings.values()]
       .filter((setting) => setting.namespace === "unkenny")
       .map((setting) => setting.key);
@@ -74,6 +76,7 @@ describe("setupHooks", () => {
 
   it("adds an UnKenny button to actor sheet headers that opens the UnKenny sheet", async () => {
     Hooks.callAll("init");
+    Hooks.callAll("i18nInit");
     const actor = createActor("Kenny");
     const buttons = [{ label: "Close" }];
 
@@ -129,6 +132,7 @@ describe("posting a message to an UnKenny actor", () => {
 
   beforeEach(async () => {
     Hooks.callAll("init");
+    Hooks.callAll("i18nInit");
     Hooks.callAll("setup");
     await game.settings.set("unkenny", "model", "openai:low");
     await game.settings.set("unkenny", "baseUrl", llm.baseUrl);
