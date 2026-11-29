@@ -23,8 +23,6 @@ async function setWorldSettings() {
     customModel: "customModel1",
     minNewTokens: 10,
     maxNewTokens: 20,
-    temperature: 1.5,
-    repetitionPenalty: 0.5,
     prefix: "talk",
   };
   for (const [key, value] of Object.entries(values))
@@ -55,8 +53,6 @@ describe("getGenerationParameters", () => {
       customModel: "customModel1",
       minNewTokens: 10,
       maxNewTokens: 20,
-      temperature: 1.5,
-      repetitionPenalty: 0.5,
       prefix: "talk",
     });
   });
@@ -69,8 +65,6 @@ describe("getGenerationParameters", () => {
       baseUrl: "baseUrl2",
       minNewTokens: 11,
       maxNewTokens: 21,
-      temperature: 1.6,
-      repetitionPenalty: 0.6,
       prefix: "someOtherPrefix",
     });
 
@@ -82,8 +76,6 @@ describe("getGenerationParameters", () => {
       customModel: "customModel1",
       minNewTokens: 11,
       maxNewTokens: 21,
-      temperature: 1.6,
-      repetitionPenalty: 0.6,
       prefix: "someOtherPrefix",
     });
   });

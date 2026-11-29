@@ -3,8 +3,8 @@
 // model (OpenAI or Gemini) accepts, to fill in its entry in src/scripts/models.js:
 //
 //   1. An invalid `reasoning_effort` (free: the provider answers 400, usually listing the valid values).
-//   2. Each candidate `reasoning_effort` value, the token parameters, `temperature` and
-//      `frequency_penalty`, one tiny generation each (a few tokens; costs a fraction of a cent).
+//   2. Each candidate `reasoning_effort` value and the token parameters, one tiny generation each (a few
+//      tokens; costs a fraction of a cent). The lowest accepted effort goes into the table.
 //
 //   scripts/probe-models.sh openai gpt-6-luna gpt-6.1-terra
 //   scripts/probe-models.sh google gemini-4-argon
@@ -85,19 +85,6 @@ for (const model of models) {
     "max_tokens (not _completion_)",
     await post({ model, messages, max_tokens: 256, ...withLowest }),
   );
-  // Some models accept sampling parameters only while reasoning is off, so check both ends.
-  const ends = [...new Set([lowest, accepted.at(-1)])];
-  for (const effort of ends) {
-    const withEffort = effort ? { reasoning_effort: effort } : {};
-    const suffix = effort ? ` (effort ${effort})` : "";
-    report(
-      `temperature=0.5${suffix}`,
-      await post({ ...base, ...withEffort, temperature: 0.5 }),
-    );
-    report(
-      `frequency_penalty=0.5${suffix}`,
-      await post({ ...base, ...withEffort, frequency_penalty: 0.5 }),
-    );
-  }
   console.log(`  accepted efforts: ${JSON.stringify(accepted)}`);
+  console.log(`  lowest (for models.js): ${lowest ?? "none accepted"}`);
 }

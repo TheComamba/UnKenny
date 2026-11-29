@@ -12,11 +12,9 @@ const BASE_URLS = {
  * @param {object} request.model       The capability table entry (models.js).
  * @param {object} request.parameters  The generation parameters (llm.js).
  * @param {Array}  request.messages    `{role, content}` with roles system, user and assistant.
- * @param {object} request.send        What llm.js decided to send: `{effort, temperature, frequencyPenalty}`,
- *                                     each undefined when it must be left out.
  * @returns {{url: string, headers: object, body: object} | null} null when no base URL is known.
  */
-function buildOpenAiChatRequest({ model, parameters, messages, send }) {
+function buildOpenAiChatRequest({ model, parameters, messages }) {
   const baseUrl = parameters.baseUrl || BASE_URLS[model.provider];
   if (!baseUrl) {
     return null;
@@ -26,14 +24,8 @@ function buildOpenAiChatRequest({ model, parameters, messages, send }) {
     messages: messages.map(({ role, content }) => ({ role, content })),
     [model.tokenParam]: parameters.maxNewTokens,
   };
-  if (send.temperature !== undefined) {
-    body.temperature = send.temperature;
-  }
-  if (send.frequencyPenalty !== undefined) {
-    body.frequency_penalty = send.frequencyPenalty;
-  }
-  if (send.effort !== undefined) {
-    body.reasoning_effort = send.effort;
+  if (model.reasoningEffort) {
+    body.reasoning_effort = model.reasoningEffort;
   }
   const headers = {};
   if (parameters.apiKey) {

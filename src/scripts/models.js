@@ -2,49 +2,38 @@
 // this one table. When a provider retires or adds a model, edit it here; `scripts/list-models.sh` lists the
 // current IDs and `scripts/probe-models.sh` finds out which parameters an OpenAI-compatible model accepts.
 //
+// UnKenny sends no sampling parameters (temperature, frequency penalty), and always the lowest reasoning
+// effort: NPC chat rarely benefits from reasoning, and thinking tokens use up the reply's token budget.
+//
 // Fields:
-//   provider                  "openai", "google" (Gemini, through its OpenAI-compatible endpoint),
-//                             "anthropic" or "custom" (any OpenAI-compatible endpoint).
-//   tokenParam                Name of the reply length limit in the request body.
-//   supportsTemperature       Whether `temperature` may be sent.
-//   supportsFrequencyPenalty  Whether `frequency_penalty` may be sent.
-//   samplingOnlyAtEffort      If set, temperature and frequency penalty are only accepted while the
-//                             reasoning effort is exactly this value (OpenAI rejects them once reasoning is on).
-//   effortLevels              The reasoning-effort values the model accepts, lowest first, in the provider's
-//                             own spelling; null for a model without reasoning.
+//   provider         "openai", "google" (Gemini, through its OpenAI-compatible endpoint),
+//                    "anthropic" or "custom" (any OpenAI-compatible endpoint).
+//   tokenParam       Name of the reply length limit in the request body.
+//   reasoningEffort  The lowest reasoning effort the model accepts, in the provider's own spelling; it is
+//                    sent with every request. null sends none.
 //
 // Verified on 2026-11-29 with the two scripts above, except where noted.
 
 const ANTHROPIC = {
   provider: "anthropic",
   tokenParam: "max_tokens",
-  // API version 2026-10-21 rejects temperature, top_p and top_k on every model.
-  supportsTemperature: false,
-  supportsFrequencyPenalty: false,
-  samplingOnlyAtEffort: null,
-  effortLevels: ["low", "medium", "high", "xhigh", "max"],
+  // Always sent: the API default (`medium` on Claude Haiku 5.5) is higher.
+  reasoningEffort: "low",
 };
 
 const OPENAI = {
   provider: "openai",
   tokenParam: "max_completion_tokens",
-  supportsTemperature: true,
-  supportsFrequencyPenalty: true,
-  samplingOnlyAtEffort: "none",
-  effortLevels: ["none", "low", "medium", "high", "xhigh"],
+  reasoningEffort: "none",
 };
 
 // The Gemini key used on 2026-11-29 had no quota for these models, so only the request validation could be
-// checked: `frequency_penalty` is an unknown field, and the endpoint lists the efforts none, minimal, low,
-// medium, high and xhigh. Which of them each model accepts, and whether temperature is accepted, is not
-// verified yet; the levels below are the ones every Gemini reasoning model has accepted so far.
+// checked: the endpoint lists the efforts none, minimal, low, medium, high and xhigh. Which of them each
+// model accepts is not verified yet; "low" is the lowest one every Gemini reasoning model has accepted so far.
 const GOOGLE = {
   provider: "google",
   tokenParam: "max_tokens",
-  supportsTemperature: true,
-  supportsFrequencyPenalty: false,
-  samplingOnlyAtEffort: null,
-  effortLevels: ["low", "medium", "high"],
+  reasoningEffort: "low",
 };
 
 const MODELS = [
@@ -64,10 +53,7 @@ const MODELS = [
     id: "gpt-6.2-sol",
     label: "OpenAI: GPT-6.2 Sol",
     ...OPENAI,
-    supportsTemperature: false,
-    supportsFrequencyPenalty: false,
-    samplingOnlyAtEffort: null,
-    effortLevels: ["low", "medium", "high", "xhigh"],
+    reasoningEffort: "low",
   },
   { id: "gemini-4-argon", label: "Google: Gemini 4 Argon", ...GOOGLE },
   { id: "gemini-4-neon", label: "Google: Gemini 4 Neon", ...GOOGLE },
@@ -76,19 +62,15 @@ const MODELS = [
 
 const MODELS_BY_ID = new Map(MODELS.map((model) => [model.id, model]));
 
-// A custom model can be anything, so every parameter is sent. Reasoning effort is the exception: an endpoint
-// without reasoning would reject it, so it is only sent when the user asked for more than the lowest level
-// (see llm.js), and then as the provider-neutral value.
+// A custom model can be anything. An endpoint without reasoning would reject `reasoning_effort`, so none is
+// sent, and the endpoint uses its own default.
 function customModelCapabilities(id) {
   return {
     id,
     label: "Custom Model: " + id,
     provider: "custom",
     tokenParam: "max_tokens",
-    supportsTemperature: true,
-    supportsFrequencyPenalty: true,
-    samplingOnlyAtEffort: null,
-    effortLevels: null,
+    reasoningEffort: null,
   };
 }
 

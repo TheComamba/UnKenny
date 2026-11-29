@@ -59,14 +59,6 @@ class UnKennySheet extends DocumentSheet {
       "unkenny",
       "maxNewTokens",
     );
-    this.context.repetitionPenalty = await this.object.getFlag(
-      "unkenny",
-      "repetitionPenalty",
-    );
-    this.context.temperature = await this.object.getFlag(
-      "unkenny",
-      "temperature",
-    );
 
     let currentPrefix =
       (await this.object.getFlag("unkenny", "prefix")) || "none";
@@ -112,8 +104,6 @@ class UnKennySheet extends DocumentSheet {
     await this.updateFlag(formData, "customModel");
     await this.updateFlag(formData, "minNewTokens");
     await this.updateFlag(formData, "maxNewTokens");
-    await this.updateFlag(formData, "repetitionPenalty");
-    await this.updateFlag(formData, "temperature");
     if (formData.prefix == "none") {
       await this.object.unsetFlag("unkenny", "prefix");
     } else {

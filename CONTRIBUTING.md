@@ -42,7 +42,7 @@ If you’re unfamiliar with the project’s test layout, take a quick look insid
 The curated models and the parameters each one accepts live in one table, `src/scripts/models.js`. Two scripts help keep it current (both read the API keys from `.env`):
 
 - `scripts/list-models.sh [word ...]` lists the model IDs OpenAI, Google Gemini and Anthropic offer today. It is free. `--details` adds Anthropic's capability data (effort levels, thinking modes).
-- `scripts/probe-models.sh <openai|google> <model> ...` finds out which reasoning-effort values, token parameter, `temperature` and `frequency_penalty` an OpenAI-compatible model accepts. It sends about a dozen tiny generations per model, which costs a fraction of a cent.
+- `scripts/probe-models.sh <openai|google> <model> ...` finds out which reasoning-effort values (UnKenny always sends the lowest) and which token parameter an OpenAI-compatible model accepts. It sends about eight tiny generations per model, which costs a fraction of a cent.
 
 After editing the table, run `LIVE_GENERATION=true npm run test:live`, which sends one tiny request per curated model through the real request code.
 

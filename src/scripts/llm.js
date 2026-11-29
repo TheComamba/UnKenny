@@ -14,20 +14,6 @@ const REQUEST_TIMEOUT_MS = 60_000;
 const DEFAULT_RETRY_DELAY_MS = 1_000;
 const MAX_RETRY_DELAY_MS = 10_000;
 
-// Provider-neutral reasoning-effort values, as stored in settings and actor flags.
-const REASONING_EFFORTS = ["lowest", "low", "medium", "high"];
-const DEFAULT_REASONING_EFFORT = "lowest";
-// Every effort spelling any provider uses, in increasing order, to find the nearest accepted level.
-const EFFORT_SCALE = [
-  "none",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-];
-
 const PROVIDER_NAMES = {
   openai: "OpenAI",
   google: "Google Gemini",
@@ -41,9 +27,6 @@ const ADAPTERS = {
   custom: [buildOpenAiChatRequest, parseOpenAiChatResponse],
   anthropic: [buildAnthropicMessagesRequest, parseAnthropicMessagesResponse],
 };
-
-// "model\u0000parameter" pairs the GM was already warned about in this session.
-const warnedParameters = new Set();
 
 async function getGenerationParameter(actor, parameterName) {
   if (!actor) {
@@ -90,123 +73,6 @@ async function getGenerationParameters(actor) {
 async function generateResponse(actor, input, parameters) {
   const messages = await collectChatMessages(actor, input);
   return getResponseFromLlm(parameters, messages);
-}
-
-/* -------------------------------------------- */
-/*  Parameters the model does not accept        */
-/* -------------------------------------------- */
-
-function warnOnce(model, parameterKey, message) {
-  const key = `${model.id}\u0000${parameterKey}`;
-  if (warnedParameters.has(key)) {
-    return;
-  }
-  warnedParameters.add(key);
-  ui.notifications.warn(message);
-}
-
-function warnParameterIgnored(model, parameterKey, labelKey) {
-  warnOnce(
-    model,
-    parameterKey,
-    game.i18n.format("unkenny.llm.parameterIgnored", {
-      model: model.label,
-      parameter: game.i18n.localize(labelKey),
-    }),
-  );
-}
-
-/** Forget which warnings were shown, as after a reload. */
-function resetParameterWarnings() {
-  warnedParameters.clear();
-}
-
-/**
- * Maps a provider-neutral effort to the value the model accepts.
- * @returns {{value: string|undefined, ignored?: boolean, mapped?: boolean}}
- */
-function resolveReasoningEffort(model, requested) {
-  if (!REASONING_EFFORTS.includes(requested)) {
-    requested = DEFAULT_REASONING_EFFORT;
-  }
-  if (model.provider === "custom") {
-    // An endpoint without reasoning would reject the field, so it is only sent when asked for.
-    return {
-      value: requested === DEFAULT_REASONING_EFFORT ? undefined : requested,
-    };
-  }
-  const levels = model.effortLevels;
-  if (!levels || levels.length === 0) {
-    return {
-      value: undefined,
-      ignored: requested !== DEFAULT_REASONING_EFFORT,
-    };
-  }
-  if (requested === DEFAULT_REASONING_EFFORT) {
-    return { value: levels[0] };
-  }
-  if (levels.includes(requested)) {
-    return { value: requested };
-  }
-  const rank = (level) => EFFORT_SCALE.indexOf(level);
-  const target = rank(requested);
-  // The nearest accepted level; on a tie the lower one, which is cheaper.
-  let nearest = levels[0];
-  for (const level of levels) {
-    if (Math.abs(rank(level) - target) < Math.abs(rank(nearest) - target)) {
-      nearest = level;
-    }
-  }
-  return { value: nearest, mapped: true };
-}
-
-/** Decides which optional parameters go into the request, and warns about the ones that are dropped. */
-function decideOptionalParameters(model, parameters) {
-  const defaults = llmParametersAndDefaults();
-  const requestedEffort =
-    parameters.reasoningEffort ?? DEFAULT_REASONING_EFFORT;
-  const effort = resolveReasoningEffort(model, requestedEffort);
-  if (effort.ignored) {
-    warnParameterIgnored(
-      model,
-      "reasoningEffort",
-      "unkenny.settings.reasoningEffort",
-    );
-  } else if (effort.mapped) {
-    warnOnce(
-      model,
-      "reasoningEffort",
-      game.i18n.format("unkenny.llm.reasoningEffortMapped", {
-        model: model.label,
-        requested: requestedEffort,
-        used: effort.value,
-      }),
-    );
-  }
-
-  const samplingAllowed =
-    !model.samplingOnlyAtEffort || effort.value === model.samplingOnlyAtEffort;
-  const sampling = [
-    ["temperature", model.supportsTemperature, "unkenny.settings.temperature"],
-    [
-      "repetitionPenalty",
-      model.supportsFrequencyPenalty,
-      "unkenny.settings.repetitionPenalty",
-    ],
-  ];
-  const send = { effort: effort.value };
-  for (const [key, supported, labelKey] of sampling) {
-    const value = parameters[key];
-    if (value == null) {
-      continue;
-    }
-    if (supported && samplingAllowed) {
-      send[key === "repetitionPenalty" ? "frequencyPenalty" : key] = value;
-    } else if (value !== defaults[key]) {
-      warnParameterIgnored(model, key, labelKey);
-    }
-  }
-  return send;
 }
 
 /* -------------------------------------------- */
@@ -331,8 +197,7 @@ async function getResponseFromLlm(parameters, messages) {
   }
 
   const [buildRequest, parseResponse] = ADAPTERS[model.provider];
-  const send = decideOptionalParameters(model, parameters);
-  const request = buildRequest({ model, parameters, messages, send });
+  const request = buildRequest({ model, parameters, messages });
   if (!request) {
     ui.notifications.error(game.i18n.localize("unkenny.llm.noUrl"));
     return;
@@ -365,14 +230,9 @@ async function getResponseFromLlm(parameters, messages) {
 }
 
 export {
-  DEFAULT_REASONING_EFFORT,
-  REASONING_EFFORTS,
-  decideOptionalParameters,
   escapeHtml,
   generateResponse,
   getGenerationParameter,
   getGenerationParameters,
   getResponseFromLlm,
-  resetParameterWarnings,
-  resolveReasoningEffort,
 };

@@ -54,7 +54,7 @@ Provide the following two inputs:
 - **Alias**: An UnKenny alias to refer to the actor in chat messages. Only alphanumeric characters and underscores are allowed here.
 - **Preamble**: This is a short description of what the character needs to know about themselves.
 
-You may also overwrite any global settings for this actor only. If for example you want to have a particularly repetitive character, you could set the Repetition penalty to a negative value. However, most effects can also be achieved by accurately describing the character in the preamble.
+You may also overwrite some global settings for this actor only, for example the model. How the character talks is best shaped by describing it in the preamble.
 
 ![UnKenny Sheet](img/unkenny_sheet.png)
 

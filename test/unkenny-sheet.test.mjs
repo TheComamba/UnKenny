@@ -53,8 +53,6 @@ describe("UnKennySheet", () => {
     assert.deepEqual(selected(context.models), []);
     assert.equal(context.minNewTokens, undefined);
     assert.equal(context.maxNewTokens, undefined);
-    assert.equal(context.repetitionPenalty, undefined);
-    assert.equal(context.temperature, undefined);
     assert.deepEqual(selected(context.prefixes, "key"), ["none"]);
   });
 
@@ -67,8 +65,6 @@ describe("UnKennySheet", () => {
           model: firstModel,
           minNewTokens: 1,
           maxNewTokens: 10,
-          repetitionPenalty: 1.0,
-          temperature: 0.5,
           prefix: "talk",
         },
       },
@@ -81,8 +77,6 @@ describe("UnKennySheet", () => {
     assert.deepEqual(selected(context.models), [firstModel]);
     assert.equal(context.minNewTokens, 1);
     assert.equal(context.maxNewTokens, 10);
-    assert.equal(context.repetitionPenalty, 1.0);
-    assert.equal(context.temperature, 0.5);
     assert.deepEqual(selected(context.prefixes, "key"), ["talk"]);
   });
 
@@ -108,8 +102,6 @@ describe("UnKennySheet", () => {
       model: firstModel,
       minNewTokens: 1,
       maxNewTokens: 10,
-      repetitionPenalty: 1.0,
-      temperature: 0.5,
       prefix: "talk",
     });
 
@@ -119,8 +111,6 @@ describe("UnKennySheet", () => {
       model: firstModel,
       minNewTokens: 1,
       maxNewTokens: 10,
-      repetitionPenalty: 1.0,
-      temperature: 0.5,
       prefix: "talk",
     });
     assert.deepEqual(notifications(), []);
@@ -129,7 +119,7 @@ describe("UnKennySheet", () => {
   it("clears the actor flags when the form is emptied, and reports the missing alias", async () => {
     await actor.update({
       flags: {
-        unkenny: { model: firstModel, temperature: 0.5, prefix: "talk" },
+        unkenny: { model: firstModel, maxNewTokens: 10, prefix: "talk" },
       },
     });
 
@@ -139,8 +129,6 @@ describe("UnKennySheet", () => {
       model: "",
       minNewTokens: null,
       maxNewTokens: null,
-      repetitionPenalty: null,
-      temperature: null,
       prefix: "none",
     });
 

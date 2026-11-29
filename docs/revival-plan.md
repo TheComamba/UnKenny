@@ -78,7 +78,7 @@ Phases 0–2 are the maintainability work; 3–6 are the architecture rework; 7 
 | I   | Flags are written with about 10 separate `setFlag`/`unsetFlag` calls on save, and read with `await getFlag(...)` everywhere.                                                                                        | 10 database round-trips and re-renders per save. `getFlag` is synchronous, so the `async` spreads needlessly; that is why alias lookup cannot run inside a synchronous `preCreate` hook.                                                                                                                                                                                                                              | A single `actor.update({flags: {unkenny: {...}}})`, using `_del` (v14 `ForcedDeletion`; the `-=` key syntax is deprecated in v14) for cleared values. Make flag reads synchronous.                                                                                                                                                |
 | J   | The `model` setting's `choices` are computed once at `init` from `customModel`.                                                                                                                                     | Changing the custom model only appears after a reload, and nothing tells the user.                                                                                                                                                                                                                                                                                                                                    | `requiresReload: true` on `customModel`, or build the choices lazily.                                                                                                                                                                                                                                                             |
 | K   | `minNewTokens` setting and actor flag.                                                                                                                                                                              | It is never sent to any API.                                                                                                                                                                                                                                                                                                                                                                                          | Remove it (3.0.0 is breaking anyway).                                                                                                                                                                                                                                                                                             |
-| L   | `temperature` / `frequency_penalty` / `max_tokens` are sent to every model.                                                                                                                                         | Current reasoning models reject or ignore these. OpenAI GPT-5-family wants `max_completion_tokens` and rejects non-default `temperature`. Anthropic's current models return a 400 for `temperature`. Thinking tokens can use up a 250-token budget and leave an empty reply.                                                                                                                                          | A per-model capability table (see Phase 3).                                                                                                                                                                                                                                                                                       |
+| L   | `temperature` / `frequency_penalty` / `max_tokens` are sent to every model.                                                                                                                                         | Current reasoning models reject or ignore these. OpenAI GPT-5-family wants `max_completion_tokens` and rejects non-default `temperature`. Anthropic's current models return a 400 for `temperature`. Thinking tokens can use up a 250-token budget and leave an empty reply.                                                                                                                                          | Send neither, and always each model's lowest reasoning effort, from a small per-model table (see Phase 3).                                                                                                                                                                                                                        |
 | M   | The LLM's reply is inserted as HTML (newlines become `<br>`).                                                                                                                                                       | Players can prompt-inject markup into a message every client renders.                                                                                                                                                                                                                                                                                                                                                 | Escape the reply text, then convert newlines.                                                                                                                                                                                                                                                                                     |
 | N   | The world-scoped `apiKey` setting.                                                                                                                                                                                  | World settings reach every client, so every player can read the key. Generation on the GM's client is what makes the fix possible.                                                                                                                                                                                                                                                                                    | See Phase 6.                                                                                                                                                                                                                                                                                                                      |
 
@@ -260,22 +260,23 @@ package, the CDN import and the test resolve hook for it are gone. Deviations an
   browser console. All three endpoints allow the headers UnKenny sends. The real Anthropic response carries
   `access-control-allow-origin: *` with `anthropic-dangerous-direct-browser-access: true`. Confirm once from
   inside Foundry during the Phase 7 smoke test.
-- **New capability field `samplingOnlyAtEffort`.** `scripts/probe-models.sh` (new; about a dozen tiny paid
-  requests per model) showed that luna and terra accept `temperature`/`frequency_penalty` only at
-  `reasoning_effort: "none"` and return a 400 at any other effort. Sol rejects them at every effort. All
-  three OpenAI models require `max_completion_tokens`. Phases 5 and 6 must therefore grey out temperature and
-  repetition penalty based on the selected effort too, not only the model; `decideOptionalParameters` in
-  `llm.js` is the logic to reuse.
+- **Temperature, repetition penalty and configurable reasoning effort were dropped** after Phase 3 had
+  built them. `scripts/probe-models.sh` (new) showed that luna and terra accept
+  `temperature`/`frequency_penalty` only at `reasoning_effort: "none"`, sol never, Anthropic never, and
+  Gemini has no `frequency_penalty`. Supporting the two knobs would have needed effort-dependent greying out
+  in the sheet and the settings, plus warnings, for a small effect on NPC chat. So UnKenny now sends neither,
+  and always sends each model's **lowest** reasoning effort. Thinking tokens would otherwise use up the
+  reply's budget (finding L). The model table is `{id, label, provider, tokenParam, reasoningEffort}`, where
+  `reasoningEffort` is that lowest value (`null` sends none; custom models get `null`). The `temperature`
+  and `repetitionPenalty` settings, sheet fields and translation strings are gone. Phase 6 removes the old
+  values. All three OpenAI models require `max_completion_tokens`.
 - `extraBody` was dropped from the table: no curated model needs it.
 - **Gemini is only partly verified.** The Google key in `.env` gets HTTP 429 (no quota) for every `gemini-4-*`
-  generation. The free request validation showed that `frequency_penalty` is an unknown field and that the
-  endpoint knows the efforts `none, minimal, low, medium, high, xhigh`. Per model, the table uses the
-  conservative `["low", "medium", "high"]`, and `temperature` is assumed to be accepted. Once the key has
-  quota, run `scripts/probe-models.sh google gemini-4-argon gemini-4-neon gemini-4-carbon` and
+  generation. The free request validation showed that the endpoint knows the efforts
+  `none, minimal, low, medium, high, xhigh`. Per model, the table uses the conservative `"low"`. Once the key
+  has quota, run `scripts/probe-models.sh google gemini-4-argon gemini-4-neon gemini-4-carbon` and
   `LIVE_GENERATION=true npm run test:live`, then adjust the `GOOGLE` entry in `models.js`.
 - Live generation through the new code passes for all three OpenAI and both Anthropic models.
-- `reasoningEffort` is not a setting or flag yet (Phases 5 and 6). The request code reads
-  `parameters.reasoningEffort` and defaults to `lowest`.
 - Still one `apiKey` for every provider until Phase 6. A curated model without a key now gets a notification
   ("No API key set for …") instead of a thrown error. A custom model without a key gets no `Authorization`
   header, where 2.x sent a placeholder key.
@@ -283,9 +284,12 @@ package, the CDN import and the test resolve hook for it are gone. Deviations an
   fake server. Phase 6 should limit it to custom models. Otherwise a world `baseUrl` meant for a custom
   endpoint also redirects Claude, GPT and Gemini requests, together with their keys.
 - A reply cut off at the token limit now gives a warning. If it is empty (all tokens went to reasoning), the
-  warning suggests raising the limit or lowering the effort. A refusal gives an error and posts nothing.
+  warning suggests raising the limit. A refusal gives an error and posts nothing.
 - Retries wait for `retry-after` (capped at 10 s), or 1 s if that header is missing. The fake server can send
   the header (`{status, retryAfter}`) and refusals (`{refusal: true}`).
+
+The steps below are the plan as written. Steps 4, 5 and 8 were later reduced as described above: no sampling
+parameters, no effort mapping, no dropped-parameter warnings.
 
 1. **Spike first (30 min, by hand from a browser console in a running Foundry):**
    - Can `fetch("https://api.anthropic.com/v1/messages")` be called from the browser with
@@ -427,16 +431,6 @@ ChatMessage.getSpeaker({actor})})`; v14's `processMessage` accepts `speaker`, so
      `isSelected` bookkeeping.
    - The save handler issues one `actor.update` (finding I) and validates the alias
      (`\w+`, unique) **before** saving, not after.
-   - Add a `reasoningEffort` select (`lowest`, `low`, `medium`, `high`, plus "use world
-     default" like the other per-actor parameters), stored as an actor flag.
-   - Unsupported parameters (`temperature`, `repetitionPenalty`, `reasoningEffort`): on
-     render and on `change` of the model select, look up
-     `getModelCapabilities` (Phase 3). For each parameter the model does not support, set
-     its input to `disabled` and show a note under it ("Not supported by <model label>;
-     this value is ignored"). Keep the stored value so it comes back when the user
-     switches to a model that supports it. Custom models support everything, so their
-     fields stay enabled. Disabled inputs are not submitted, so the save handler must
-     not treat a missing field as cleared.
 2. Actor sheet entry point: `getHeaderControlsActorSheetV2` → push
    `{icon: "fa-solid fa-microchip", label, action: "unkenny", visible: () => game.user.isGM, onClick}`.
    Keep `getActorSheetHeaderButtons` only as long as relevant systems still use V1 sheets
@@ -452,12 +446,7 @@ ChatMessage.getSpeaker({actor})})`; v14's `processMessage` accepts `speaker`, so
    dependencies.
 7. Tests render the real `.hbs` template through the helper (like AssetAuditor's
    `window-v2.test.mjs`), fill in the form, submit, and assert one `update` with the
-   expected flags, including cleared fields becoming `_del`. Also check that
-   `temperature` and `repetitionPenalty` are disabled, with the note, for an Anthropic
-   model; that they are enabled for a custom model; that switching the select updates
-   them; and that saving with disabled fields keeps their stored flags. Likewise
-   `reasoningEffort` is disabled for a model with `effortLevels: null` and enabled for a
-   reasoning model.
+   expected flags, including cleared fields becoming `_del`.
 
 ## Phase 6: settings, secrets and migration (one session)
 
@@ -468,19 +457,8 @@ ChatMessage.getSpeaker({actor})})`; v14's `processMessage` accepts `speaker`, so
    - Keep `baseUrl` and `customModel` (with `requiresReload`, finding J).
    - Remove `minNewTokens` (finding K).
    - Replace `prefix` with `replyMode` (finding D), including `talk` (Talking Actors).
-   - Keep `temperature` and `repetitionPenalty`, and add `reasoningEffort` (world scope,
-     choices `lowest`/`low`/`medium`/`high`, default `lowest`, with a hint in `en.json`
-     and `de.json`: higher effort may give more thoughtful replies but is slower and
-     costs more).
-   - Foundry's generic SettingsConfig form
-     cannot disable fields by itself, so add a `renderSettingsConfig` hook that does what
-     the sheet does (Phase 5): disable the three inputs and show the "not supported by
-     <model>" note based on the selected `model` / `customModel`, and update them when
-     the select changes.
-   - Rewrite the `temperatureDescription` and `repetitionPenaltyDescription` hints in
-     `en.json` and `de.json`. The current "Not supported by Google Gemini models" is
-     wrong under the new capability table. Say instead that some models ignore these
-     values and that the field is greyed out when that applies.
+   - `temperature` and `repetitionPenalty` are already gone (Phase 3), and there is no
+     reasoning-effort setting.
 2. API key location. Spike first: which setting scopes does a **player** client actually
    receive in v14? Open the console as a player in a test world. Then pick one:
    - **Preferred:** `scope: "client"` keys, kept in the GM's browser `localStorage` and
@@ -495,7 +473,8 @@ ChatMessage.getSpeaker({actor})})`; v14's `processMessage` accepts `speaker`, so
      their successor on the same provider (so the copied key below still fits) or to "unset", in the world setting and in every actor's flags.
    - Map `prefix` to `replyMode` (`whisper` → whisper to requester; `talk` → `talk`;
      `none` → default).
-   - Remove the `minNewTokens` flags.
+   - Remove the `minNewTokens`, `temperature` and `repetitionPenalty` flags, and the stored
+     world values of the three removed settings.
    - Copy the old world `apiKey` into the provider key that matches the old model, then
      clear it.
    - Post one GM-only summary message listing what changed.
@@ -521,11 +500,11 @@ ChatMessage.getSpeaker({actor})})`; v14's `processMessage` accepts `speaker`, so
    - The 2.x model IDs are replaced by current ones (automatic migration).
    - API keys are now per provider (and per GM device, if the client scope is chosen).
    - A GM must be online for NPCs to answer.
-   - `minNewTokens` is removed; the prefix becomes the reply mode.
+   - `minNewTokens`, temperature and repetition penalty are removed; the prefix becomes the
+     reply mode. Models always use their lowest reasoning effort.
    - `talk` is documented as requiring the Talking Actors module.
 
-   New items: Anthropic Claude support; a configurable reasoning effort (world default
-   and per actor); no external CDN anymore.
+   New items: Anthropic Claude support; no external CDN anymore.
 
 5. Run `check_localizations_consistency.sh` (new keys in `en.json` and `de.json`), update
    the README screenshots (the sheet changes visually), and update the model list section

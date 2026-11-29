@@ -3,15 +3,14 @@
 // - The system prompt is a top-level field, not a message.
 // - `max_tokens` is required.
 // - `temperature`, `top_p` and `top_k` are never sent: API version 2026-10-21 rejects them on every model.
-// - The reasoning effort goes into `output_config.effort`. It is always sent, because the API default
-//   (`medium` on Claude Haiku 5.5) is higher than UnKenny's default, the lowest level.
+// - The reasoning effort (the model's lowest, see models.js) goes into `output_config.effort`.
 // - Consecutive messages with the same role are allowed (the API merges them), so the history is sent as is.
 
 const BASE_URL = "https://api.anthropic.com/v1";
 const API_VERSION = "2026-10-21";
 
 /** Same contract as `buildOpenAiChatRequest` in openai-chat.js. */
-function buildAnthropicMessagesRequest({ model, parameters, messages, send }) {
+function buildAnthropicMessagesRequest({ model, parameters, messages }) {
   const baseUrl = parameters.baseUrl || BASE_URL;
   const system = messages
     .filter((message) => message.role === "system")
@@ -27,8 +26,8 @@ function buildAnthropicMessagesRequest({ model, parameters, messages, send }) {
   if (system) {
     body.system = system;
   }
-  if (send.effort !== undefined) {
-    body.output_config = { effort: send.effort };
+  if (model.reasoningEffort) {
+    body.output_config = { effort: model.reasoningEffort };
   }
   return {
     url: `${baseUrl.replace(/\/+$/, "")}/messages`,

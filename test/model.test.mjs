@@ -64,37 +64,18 @@ describe("getModelCapabilities", () => {
         assert.equal(model.provider, type);
         assert.equal(typeof model.label, "string");
         assert.match(model.tokenParam, /^max_(completion_)?tokens$/);
-        assert.equal(typeof model.supportsTemperature, "boolean");
-        assert.equal(typeof model.supportsFrequencyPenalty, "boolean");
-        if (model.effortLevels !== null)
-          assert.ok(model.effortLevels.length > 0, id);
-        if (model.samplingOnlyAtEffort !== null)
-          assert.ok(
-            model.effortLevels.includes(model.samplingOnlyAtEffort),
-            id,
-          );
+        assert.equal(typeof model.reasoningEffort, "string", id);
       }
     }
   });
 
-  it("never lets Anthropic models send sampling parameters", () => {
-    for (const id of getModelsByType("anthropic")) {
-      const model = getModelCapabilities(id);
-      assert.equal(model.supportsTemperature, false);
-      assert.equal(model.supportsFrequencyPenalty, false);
-    }
-  });
-
-  it("gives custom models the permissive defaults", () => {
+  it("gives custom models no reasoning effort", () => {
     assert.deepEqual(getModelCapabilities("my-model"), {
       id: "my-model",
       label: "Custom Model: my-model",
       provider: "custom",
       tokenParam: "max_tokens",
-      supportsTemperature: true,
-      supportsFrequencyPenalty: true,
-      samplingOnlyAtEffort: null,
-      effortLevels: null,
+      reasoningEffort: null,
     });
   });
 

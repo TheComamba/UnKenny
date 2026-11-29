@@ -9,8 +9,6 @@ function llmParametersAndDefaults() {
     apiKey: "",
     minNewTokens: 1,
     maxNewTokens: 250,
-    repetitionPenalty: 0.0,
-    temperature: 1.0,
     prefix: "",
   };
 }
@@ -81,34 +79,6 @@ function registerGameParameters() {
       step: 1,
     },
     default: params.maxNewTokens,
-  });
-
-  game.settings.register("unkenny", "repetitionPenalty", {
-    name: game.i18n.localize("unkenny.settings.repetitionPenalty"),
-    hint: game.i18n.localize("unkenny.settings.repetitionPenaltyDescription"),
-    scope: "world",
-    config: true,
-    type: Number,
-    range: {
-      min: -2.0,
-      max: 2.0,
-      step: 0.01,
-    },
-    default: params.repetitionPenalty,
-  });
-
-  game.settings.register("unkenny", "temperature", {
-    name: game.i18n.localize("unkenny.settings.temperature"),
-    hint: game.i18n.localize("unkenny.settings.temperatureDescription"),
-    scope: "world",
-    config: true,
-    type: Number,
-    range: {
-      min: 0,
-      max: 2,
-      step: 0.01,
-    },
-    default: params.temperature,
   });
 
   game.settings.register("unkenny", "prefix", {
