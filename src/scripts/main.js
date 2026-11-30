@@ -1,19 +1,17 @@
 import { UnKennySheet } from "../apps/unkenny-sheet.js";
 import {
   getConversationWithFlagSync,
-  removeAllMessagesFromUnKennyConversation,
   removeMessageFromUnKennyConversation,
 } from "./collecting-chat-messages.js";
 import { registerGameParameters } from "./settings.js";
 import { adjustHtml } from "./chat-message-rendering.js";
-import { confirmationDialog } from "../apps/confirmation-dialogue.js";
 import { onPreCreateChatMessage } from "./chat-message-request.js";
 import { onCreateChatMessage } from "./chat-message-response.js";
 
 // CONFIG.debug.hooks = true;
 
-const UNKENNY_ICON = "fas fa-microchip";
-const REMOVE_FROM_CONVERSATION = '<i class="fas fa-comment-slash"></i>';
+const UNKENNY_ICON = "fa-solid fa-microchip";
+const REMOVE_FROM_CONVERSATION_ICON = "fa-solid fa-comment-slash";
 
 function setupHooks() {
   // Not on init: Foundry loads the translations after init, and the model choices are localized text.
@@ -23,57 +21,43 @@ function setupHooks() {
   Hooks.on("preCreateChatMessage", onPreCreateChatMessage);
   Hooks.on("createChatMessage", onCreateChatMessage);
 
-  Hooks.on("getActorSheetHeaderButtons", function (sheet, buttons) {
-    const label = game.i18n.localize("unkenny.sheet.title");
+  // ApplicationV2 actor sheets: the entry lands in the header's controls menu.
+  Hooks.on("getHeaderControlsActorSheetV2", (app, controls) => {
+    controls.push({
+      icon: UNKENNY_ICON,
+      label: "unkenny.sheet.title",
+      action: "unkenny",
+      visible: () => game.user.isGM,
+      onClick: () => UnKennySheet.open(app.document),
+    });
+  });
+
+  // Systems whose actor sheets are still AppV1. The hook disappears with AppV1 in v16.
+  Hooks.on("getActorSheetHeaderButtons", (sheet, buttons) => {
+    if (!game.user.isGM) return;
     buttons.unshift({
-      label: label,
+      label: game.i18n.localize("unkenny.sheet.title"),
       class: "modify-UnKenniness",
       icon: UNKENNY_ICON,
-      onclick: () => {
-        new UnKennySheet(sheet.object).render(true);
-      },
+      onclick: () => UnKennySheet.open(sheet.document ?? sheet.object),
     });
   });
 
-  Hooks.on("renderChatLog", (app, html) => {
-    const label = game.i18n.localize("unkenny.chatLog.clearConversations");
-    const buttonHtml = `
-    <a aria-label="${label}" role="button" class="clear-unkenniness" data-tooltip="${label}">
-      ${REMOVE_FROM_CONVERSATION}
-    </a>`;
-    const button = $(buttonHtml);
-
-    html.find(".control-buttons").append(button);
-
-    button.on("click", function () {
-      confirmationDialog({
-        title: label,
-        content: game.i18n.localize(
-          "unkenny.chatLog.clearConversationsConfirmation",
-        ),
-        yesCallback: () => {
-          removeAllMessagesFromUnKennyConversation(game.messages.contents);
-        },
-      });
-    });
-  });
-
-  Hooks.on("renderChatMessage", function (message, html) {
+  Hooks.on("renderChatMessageHTML", (message, html) => {
     adjustHtml(message, html);
   });
 
-  Hooks.on("getChatLogEntryContext", (html, options) => {
+  Hooks.on("getChatMessageContextOptions", (_app, options) => {
     options.push({
-      name: game.i18n.localize("unkenny.chatLog.removeFromConversation"),
-      icon: REMOVE_FROM_CONVERSATION,
-      condition: (listItem) => {
-        const message = game.messages.get(listItem.data("messageId"));
-        const conversationWith = getConversationWithFlagSync(message);
-        return conversationWith;
+      label: "unkenny.chatLog.removeFromConversation",
+      icon: REMOVE_FROM_CONVERSATION_ICON,
+      visible: (li) => {
+        const message = game.messages.get(li.dataset.messageId);
+        return !!getConversationWithFlagSync(message);
       },
-      callback: (listItem) => {
-        const message = game.messages.get(listItem.data("messageId"));
-        removeMessageFromUnKennyConversation(message);
+      onClick: (_event, li) => {
+        const message = game.messages.get(li.dataset.messageId);
+        return removeMessageFromUnKennyConversation(message);
       },
     });
   });

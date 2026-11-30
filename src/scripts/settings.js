@@ -1,3 +1,4 @@
+import { ClearConversationsMenu } from "../apps/clear-conversations.js";
 import { getModelToTextMap } from "./models.js";
 import { DEFAULT_REPLY_MODE, getReplyModeChoices } from "./reply-mode.js";
 
@@ -89,6 +90,15 @@ function registerGameParameters() {
     type: String,
     choices: getReplyModeChoices(),
     default: params.replyMode,
+  });
+
+  game.settings.registerMenu("unkenny", "clearConversations", {
+    name: game.i18n.localize("unkenny.chatLog.clearConversations"),
+    label: game.i18n.localize("unkenny.settings.clearConversationsLabel"),
+    hint: game.i18n.localize("unkenny.settings.clearConversationsDescription"),
+    icon: "fa-solid fa-comment-slash",
+    type: ClearConversationsMenu,
+    restricted: true,
   });
 }
 

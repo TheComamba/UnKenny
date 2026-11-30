@@ -6,12 +6,12 @@
 import { readFileSync } from "node:fs";
 import Handlebars from "handlebars";
 import { JSDOM } from "jsdom";
-import jquery from "jquery";
 
 /** Everything the fake Foundry recorded since the last `reset()`. */
 export const env = {
   notifications: [],
   updates: [],
+  batches: [],
   dialogs: [],
   renders: [],
 };
@@ -51,6 +51,18 @@ function getProperty(object, key) {
       (target, part) => (target == null ? undefined : target[part]),
       object,
     );
+}
+
+/** foundry.utils.mergeObject for plain objects: a deep merge into a copy of `original`. */
+function mergeObject(original, other) {
+  const merged = deepClone(original);
+  for (const [key, value] of Object.entries(other ?? {})) {
+    merged[key] =
+      isPlainObject(value) && isPlainObject(merged[key])
+        ? mergeObject(merged[key], value)
+        : value;
+  }
+  return merged;
 }
 
 function expandObject(object) {
@@ -156,6 +168,10 @@ class Document {
     return this.constructor.documentName;
   }
 
+  get uuid() {
+    return `${this.documentName}.${this.id}`;
+  }
+
   static get implementation() {
     return CONFIG[this.documentName]?.documentClass ?? this;
   }
@@ -195,6 +211,23 @@ class Document {
       game.user.id,
     );
     return this;
+  }
+
+  /** One batched update request for several documents of this type, like Document.updateDocuments. */
+  static async updateDocuments(updates = []) {
+    env.batches.push({ documentName: this.documentName, updates });
+    return updates.map(({ _id, ...changes }) => {
+      const doc = this.collection.get(_id);
+      doc.updateSource(changes);
+      Hooks.callAll(
+        `update${this.documentName}`,
+        doc,
+        changes,
+        {},
+        game.user.id,
+      );
+      return doc;
+    });
   }
 
   async delete() {
@@ -377,10 +410,7 @@ class ChatMessage extends Document {
     this.updateSource(data);
   }
 
-  /**
-   * client/documents/chat-message.mjs#renderHTML: fires `renderChatMessageHTML` with an HTMLElement, and the
-   * deprecated `renderChatMessage` with jQuery if anything listens to it.
-   */
+  /** client/documents/chat-message.mjs#renderHTML: fires `renderChatMessageHTML` with an HTMLElement. */
   async renderHTML() {
     const element = document.createElement("li");
     element.className = "chat-message message flexcol";
@@ -393,8 +423,6 @@ class ChatMessage extends Document {
       alias: this.alias,
     };
     Hooks.callAll("renderChatMessageHTML", this, element, messageData);
-    if ("renderChatMessage" in Hooks.events)
-      Hooks.callAll("renderChatMessage", this, $(element), messageData);
     return element;
   }
 }
@@ -607,102 +635,234 @@ class ChatLog {
 /*  Applications                                */
 /* -------------------------------------------- */
 
-/** AppV1 (deprecated in v13, removed in v16). Kept for UnKenny 2.x code until Phase 5. */
-class Application {
-  constructor(options = {}) {
-    this.options = options;
-    this.rendered = false;
-  }
-  async getData() {
-    return {};
-  }
-  async render() {
-    env.renders.push({ app: this });
-    this.rendered = true;
-    return this;
-  }
-  async close() {
-    this.rendered = false;
-    return this;
+/**
+ * client/applications/ux/form-data-extended.mjs: named form fields to values. An empty number input is null,
+ * a checkbox is a boolean, everything else is the field's string value.
+ */
+class FormDataExtended {
+  constructor(form) {
+    this.object = {};
+    for (const field of form.elements) {
+      if (!field.name || field.disabled) continue;
+      if (field.type === "checkbox") this.object[field.name] = field.checked;
+      else if (["number", "range"].includes(field.type))
+        this.object[field.name] =
+          field.value === "" ? null : Number(field.value);
+      else this.object[field.name] = field.value;
+    }
   }
 }
 
-class Dialog extends Application {
-  constructor(data = {}, options = {}) {
-    super(options);
-    this.data = data;
-  }
-  async render() {
-    env.dialogs.push(this);
-    return super.render();
-  }
-}
+/** Escape text for an HTML attribute or element body. */
+const escapeHTML = (text) => Handlebars.escapeExpression(String(text));
 
-class DocumentSheet extends Application {
-  constructor(object, options = {}) {
-    super(options);
-    this.object = object;
-  }
-  get document() {
-    return this.object;
-  }
-  async getData() {
-    return { document: this.object, editable: true, options: this.options };
-  }
-  async _onChangeInput(_event) {}
-}
+/**
+ * client/applications/handlebars.mjs#selectOptions: `choices` is {value: label}, `selected` a value or an array
+ * of them, and a string `blank` adds an empty first option unless the choices already have one.
+ */
+Handlebars.registerHelper("selectOptions", (choices, options) => {
+  const { selected, blank, localize = false } = options.hash;
+  const values = [selected ?? []].flat().map(String);
+  const entries = Object.entries(choices).map(([value, label]) => ({
+    value,
+    label: localize ? i18n.localize(label) : label,
+  }));
+  if (typeof blank === "string" && !entries.some((e) => e.value === ""))
+    entries.unshift({ value: "", label: blank });
+  return new Handlebars.SafeString(
+    entries
+      .map(
+        ({ value, label }) =>
+          `<option value="${escapeHTML(value)}"${values.includes(value) ? " selected" : ""}>${escapeHTML(label)}</option>`,
+      )
+      .join(""),
+  );
+});
 
-/** foundry.applications.api.ApplicationV2, reduced to options, render and close. */
+/**
+ * foundry.applications.api.ApplicationV2: DEFAULT_OPTIONS merged along the class chain, the id from `{id}`,
+ * registration in `foundry.applications.instances`, and the form submission workflow.
+ */
 class ApplicationV2 {
-  static DEFAULT_OPTIONS = {};
+  static DEFAULT_OPTIONS = {
+    id: "app-{id}",
+    classes: [],
+    tag: "div",
+    window: {},
+    form: {},
+    actions: {},
+    position: {},
+  };
+  static #nextId = 0;
+
   constructor(options = {}) {
-    this.options = { ...this.constructor.DEFAULT_OPTIONS, ...options };
+    const chain = [];
+    for (let cls = this.constructor; cls; cls = Object.getPrototypeOf(cls)) {
+      if (Object.hasOwn(cls, "DEFAULT_OPTIONS")) chain.unshift(cls);
+    }
+    let merged = {};
+    const classes = [];
+    for (const defaults of [...chain.map((c) => c.DEFAULT_OPTIONS), options]) {
+      classes.push(...(defaults.classes ?? []));
+      merged = mergeObject(merged, defaults);
+    }
+    merged.classes = [...new Set(classes)];
+    this.options = this._initializeApplicationOptions(merged);
+    this.id = this.options.id.replace("{id}", this.options.uniqueId);
     this.rendered = false;
     this.element = null;
   }
+
+  _initializeApplicationOptions(options) {
+    options.uniqueId = String(++ApplicationV2.#nextId);
+    return options;
+  }
+
+  get title() {
+    return this.options.window.title ?? "";
+  }
+
   async _prepareContext(_options) {
     return {};
   }
+
   async _renderHTML(_context, _options) {
     return "";
   }
+
   _onRender(_context, _options) {}
+
+  /** Only a `force` render shows an application that is not rendered yet. `render(true)` is the legacy form. */
   async render(options = {}) {
+    if (typeof options === "boolean") options = { force: options };
+    if (!this.rendered && !options.force) return this;
     env.renders.push({ app: this, options });
     const context = await this._prepareContext(options);
-    if (!this.element?.isConnected)
+    if (!this.element?.isConnected) {
       this.element = document.body.appendChild(
-        document.createElement(this.options.tag ?? "div"),
+        document.createElement(this.options.tag),
       );
+      this.element.id = this.id;
+      this.element.className = this.options.classes.join(" ");
+      if (this.options.tag === "form")
+        this.element.addEventListener("submit", (event) => {
+          this.submission = this._onSubmitForm(this.options.form, event);
+        });
+    }
     this.element.innerHTML = await this._renderHTML(context, options);
+    foundry.applications.instances.set(this.id, this);
     this.rendered = true;
     this._onRender(context, options);
     return this;
   }
+
+  /** client/applications/api/application.mjs#_onSubmitForm: a throwing handler is reported and keeps the app open. */
+  async _onSubmitForm(formConfig, event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const { handler, closeOnSubmit } = formConfig;
+    const formData = new FormDataExtended(form);
+    if (typeof handler === "function") {
+      try {
+        await handler.call(this, event, form, formData);
+      } catch (err) {
+        ui.notifications.error(err.message, { console: false });
+        return;
+      }
+    }
+    if (closeOnSubmit) await this.close({ submitted: true });
+  }
+
   async close() {
     this.rendered = false;
     this.element?.remove();
+    foundry.applications.instances.delete(this.id);
     return this;
   }
 }
 
+/** client/applications/api/document-sheet.mjs */
 class DocumentSheetV2 extends ApplicationV2 {
+  static DEFAULT_OPTIONS = {
+    id: "{id}",
+    classes: ["sheet"],
+    tag: "form",
+    document: null,
+    sheetConfig: true,
+    form: {
+      handler: DocumentSheetV2.#onSubmitDocumentForm,
+      submitOnChange: false,
+      closeOnSubmit: false,
+    },
+  };
+
   constructor(options = {}) {
     super(options);
     this.document = options.document;
   }
+
+  _initializeApplicationOptions(options) {
+    options = super._initializeApplicationOptions(options);
+    options.uniqueId = `${this.constructor.name}-${options.document.uuid.replaceAll(".", "-")}`;
+    return options;
+  }
+
+  get title() {
+    return `${this.document.documentName}: ${this.document.name}`;
+  }
+
+  /** The fake has no permissions; GMs own everything. */
+  get isEditable() {
+    return game.user.isGM;
+  }
+
+  async _prepareContext(options) {
+    const context = await super._prepareContext(options);
+    return {
+      ...context,
+      document: this.document,
+      source: this.document._source,
+      editable: this.isEditable,
+      user: game.user,
+      rootId: this.id,
+    };
+  }
+
+  static async #onSubmitDocumentForm(_event, _form, formData) {
+    if (!this.isEditable) return;
+    await this.document.update(expandObject(formData.object));
+  }
 }
 
-/** Renders every entry of `PARTS` through Handlebars, in order. */
+/**
+ * client/applications/api/handlebars-application.mjs: renders every entry of `PARTS` through Handlebars, in
+ * order. Each part must render exactly one root element, as in Foundry.
+ */
 function HandlebarsApplicationMixin(Base) {
   return class extends Base {
     static PARTS = {};
     async _renderHTML(context) {
-      return Object.values(this.constructor.PARTS)
-        .map((part) => renderTemplate(part.template, context))
+      return Object.entries(this.constructor.PARTS)
+        .map(([partId, part]) => {
+          const html = renderTemplate(part.template, context);
+          const temp = document.createElement("template");
+          temp.innerHTML = html;
+          if (temp.content.children.length !== 1)
+            throw new Error(
+              `Template part "${partId}" must render a single HTML element.`,
+            );
+          return html;
+        })
         .join("");
     }
   };
+}
+
+/** Submit a rendered application's form like a click on its submit button, and wait for the handler. */
+export async function submitForm(app) {
+  const event = new window.Event("submit", { cancelable: true });
+  app.element.dispatchEvent(event);
+  await app.submission;
 }
 
 /** `DialogV2.confirm` answers with `env.dialogAnswer` (default `true`) and records its options. */
@@ -733,10 +893,10 @@ export function reset() {
   globalThis.window = dom.window;
   globalThis.document = dom.window.document;
   globalThis.DOMParser = dom.window.DOMParser;
-  globalThis.$ = jquery(dom.window);
 
   env.notifications = [];
   env.updates = [];
+  env.batches = [];
   env.dialogs = [];
   env.renders = [];
   delete env.dialogAnswer;
@@ -752,10 +912,12 @@ export function reset() {
   };
   globalThis._del = _del;
   globalThis.foundry = {
-    utils: { deepClone, expandObject, getProperty, randomID },
+    utils: { deepClone, expandObject, getProperty, mergeObject, randomID },
     data: { operators: { ForcedDeletion } },
     documents: { Actor, ChatMessage, User },
     applications: {
+      instances: new Map(),
+      ux: { FormDataExtended },
       api: {
         ApplicationV2,
         DocumentSheetV2,
@@ -772,9 +934,6 @@ export function reset() {
     ChatMessage,
     User,
     Collection,
-    Application,
-    Dialog,
-    DocumentSheet,
     Handlebars,
   });
 

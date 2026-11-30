@@ -107,10 +107,16 @@ async function removeMessageFromUnKennyConversation(message) {
   await message.unsetFlag("unkenny", CONVERSATION_FLAG);
 }
 
-function removeAllMessagesFromUnKennyConversation(messages) {
-  messages.forEach((message) => {
-    removeMessageFromUnKennyConversation(message);
-  });
+/** Remove every message in `messages` from its conversation, in one batched update. */
+async function removeAllMessagesFromUnKennyConversation(messages) {
+  const updates = messages
+    .filter((message) => getConversationWithFlagSync(message))
+    .map((message) => ({
+      _id: message.id,
+      flags: { unkenny: { [CONVERSATION_FLAG]: _del } },
+    }));
+  if (!updates.length) return [];
+  return ChatMessage.implementation.updateDocuments(updates);
 }
 
 export {
