@@ -1,126 +1,106 @@
-import { findActorWithAlias } from "../scripts/chat-message-request.js";
 import { getModelToTextMap } from "../scripts/models.js";
 import { getReplyModeChoices } from "../scripts/reply-mode.js";
 
-class UnKennySheet extends DocumentSheet {
-  constructor(actor) {
-    super();
-    this.context = {};
-    this.object = actor;
-  }
+const { DocumentSheetV2, HandlebarsApplicationMixin } =
+  foundry.applications.api;
 
-  get template() {
-    return `modules/unkenny/apps/unkenny-sheet.hbs`;
-  }
+/** The actor flags the sheet edits. An empty field removes its flag; the model, tokens and reply mode then fall back to the world settings. */
+const SHEET_FLAGS = [
+  "alias",
+  "preamble",
+  "model",
+  "customModel",
+  "minNewTokens",
+  "maxNewTokens",
+  "replyMode",
+];
 
-  async getData(options = {}) {
-    if (Object.keys(this.context).length === 0) {
-      this.context = await super.getData(options);
-      this.context.resizable = true;
-      this.initModels();
-      this.initReplyModes();
-      await this.initContextWithActorData();
-    }
+/** The alias is written as "@alias" in chat, and only `\w` characters are recognized there. */
+const ALIAS_PATTERN = /^\w+$/;
 
-    return this.context;
-  }
+/** Edits an actor's UnKenny flags. Opened from the actor sheet's header controls, GM only. */
+class UnKennySheet extends HandlebarsApplicationMixin(DocumentSheetV2) {
+  static DEFAULT_OPTIONS = {
+    classes: ["unkenny-sheet", "standard-form"],
+    tag: "form",
+    position: { width: 520 },
+    window: { resizable: true, icon: "fa-solid fa-microchip" },
+    form: {
+      handler: UnKennySheet.#onSubmit,
+      closeOnSubmit: true,
+    },
+    sheetConfig: false,
+  };
 
-  initModels() {
-    const modelsEntries = Object.entries(getModelToTextMap());
-    const modelArray = modelsEntries.map(([model, text]) => ({
-      model: model,
-      text: text,
-    }));
-    modelArray.unshift({ model: "", text: "" });
-    this.context.models = modelArray;
-  }
+  static PARTS = {
+    form: { template: "modules/unkenny/apps/unkenny-sheet.hbs" },
+    footer: { template: "modules/unkenny/apps/unkenny-sheet-footer.hbs" },
+  };
 
-  initReplyModes() {
-    // The empty entry keeps the world setting.
-    this.context.replyModes = [
-      { key: "", text: "" },
-      ...Object.entries(getReplyModeChoices()).map(([key, text]) => ({
-        key,
-        text,
-      })),
-    ];
-  }
-
-  async initContextWithActorData() {
-    this.context.alias = (await this.object.getFlag("unkenny", "alias")) || "";
-    this.context.preamble =
-      (await this.object.getFlag("unkenny", "preamble")) || "";
-
-    const currentModel = await this.object.getFlag("unkenny", "model");
-    this.setContextModel(currentModel);
-
-    this.context.customModel =
-      (await this.object.getFlag("unkenny", "customModel")) || "";
-    this.context.minNewTokens = await this.object.getFlag(
-      "unkenny",
-      "minNewTokens",
+  /** Show the sheet of `actor`, reusing one that is already open. */
+  static open(actor) {
+    const existing = [...foundry.applications.instances.values()].find(
+      (app) => app instanceof UnKennySheet && app.document === actor,
     );
-    this.context.maxNewTokens = await this.object.getFlag(
-      "unkenny",
-      "maxNewTokens",
-    );
-
-    const currentReplyMode = this.object.getFlag("unkenny", "replyMode") || "";
-    this.setContextReplyMode(currentReplyMode);
+    const sheet = existing ?? new UnKennySheet({ document: actor });
+    return sheet.render({ force: true });
   }
 
-  async _onChangeInput(event) {
-    await super._onChangeInput(event);
-    if (event.target.name === "model") {
-      const model = event.target.value;
-      this.setContextModel(model);
+  get title() {
+    return `${game.i18n.localize("unkenny.sheet.title")}: ${this.document.name}`;
+  }
+
+  async _prepareContext(options) {
+    const context = await super._prepareContext(options);
+    const flags = this.document.flags?.unkenny ?? {};
+    return {
+      ...context,
+      models: getModelToTextMap(),
+      replyModes: getReplyModeChoices(),
+      values: Object.fromEntries(
+        SHEET_FLAGS.map((key) => [key, flags[key] ?? ""]),
+      ),
+    };
+  }
+
+  /**
+   * Validate the alias, then write every flag in a single update. Throwing keeps the sheet open, and
+   * ApplicationV2 shows the message as an error.
+   */
+  static async #onSubmit(_event, _form, formData) {
+    if (!this.isEditable) return;
+    const data = formData.object;
+    const alias = (data.alias ?? "").trim();
+    validateAlias(alias, this.document);
+
+    const changes = {};
+    for (const key of SHEET_FLAGS) {
+      let value = key === "alias" ? alias : data[key];
+      if (typeof value === "string" && key !== "preamble") value = value.trim();
+      // Number inputs arrive as null when empty.
+      changes[key] = value === "" || value == null ? _del : value;
     }
-    if (event.target.name === "replyMode") {
-      this.setContextReplyMode(event.target.value);
-    }
-  }
-
-  setContextModel(model) {
-    this.context.models.forEach((m) => {
-      if (m.model === model) {
-        m.isSelected = true;
-      } else {
-        m.isSelected = false;
-      }
-    });
-  }
-
-  setContextReplyMode(replyMode) {
-    this.context.replyModes.forEach((mode) => {
-      mode.isSelected = mode.key === replyMode;
-    });
-  }
-
-  async _updateObject(_event, formData) {
-    await this.object.setFlag("unkenny", "alias", formData.alias);
-    await this.object.setFlag("unkenny", "preamble", formData.preamble);
-    await this.updateFlag(formData, "model");
-    await this.updateFlag(formData, "customModel");
-    await this.updateFlag(formData, "minNewTokens");
-    await this.updateFlag(formData, "maxNewTokens");
-    await this.updateFlag(formData, "replyMode");
-
-    const actor = await findActorWithAlias(formData.alias);
-    if (!actor) {
-      ui.notifications.error(
-        game.i18n.localize("unkenny.sheet.settingAliasFailed"),
-      );
-      return;
-    }
-  }
-
-  async updateFlag(formData, key) {
-    if (formData[key]) {
-      await this.object.setFlag("unkenny", key, formData[key]);
-    } else {
-      await this.object.unsetFlag("unkenny", key);
-    }
+    await this.document.update({ flags: { unkenny: changes } });
   }
 }
 
-export { UnKennySheet };
+/** Throw if `alias` cannot be addressed in chat, or if another actor already uses it. An empty alias is allowed: it switches UnKenny off for the actor. */
+function validateAlias(alias, actor) {
+  if (!alias) return;
+  if (!ALIAS_PATTERN.test(alias)) {
+    throw new Error(game.i18n.format("unkenny.sheet.invalidAlias", { alias }));
+  }
+  const lowerCaseAlias = alias.toLowerCase();
+  const other = game.actors.find(
+    (a) =>
+      a.id !== actor.id &&
+      (a.getFlag("unkenny", "alias") ?? "").toLowerCase() === lowerCaseAlias,
+  );
+  if (other) {
+    throw new Error(
+      game.i18n.format("unkenny.sheet.aliasTaken", { alias, name: other.name }),
+    );
+  }
+}
+
+export { UnKennySheet, validateAlias };

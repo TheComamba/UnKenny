@@ -17,6 +17,7 @@
     "verified": "12"
   },
   "esmodules": ["scripts/main.js"],
+  "styles": ["styles/unkenny.css"],
   "languages": [
     {
       "lang": "en",

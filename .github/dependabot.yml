@@ -19,7 +19,6 @@ updates:
     ignore:
       # Pinned to the versions Foundry ships by foundry_scripts/update.sh.
       - dependency-name: "handlebars"
-      - dependency-name: "jquery"
 
   - package-ecosystem: "github-actions"
     directory: "/"

@@ -1,10 +1,4 @@
 {
-  "unkenny.confirmation.title": "Bestätigung",
-  "unkenny.confirmation.question": "Bist du sicher?",
-  "unkenny.confirmation.yes": "Ja",
-  "unkenny.confirmation.no": "Nein",
-  "unkenny.confirmation.confirmed": "Bestätigt",
-  "unkenny.confirmation.cancelled": "Abgebrochen",
   "unkenny.chatLog.clearConversations": "Alle UnKenny-Gespräche löschen",
   "unkenny.chatLog.clearConversationsConfirmation": "Bist du sicher, dass du alle UnKenny-Gespräche löschen möchtest? Dies löscht keine Nachrichten.",
   "unkenny.chatLog.removeFromConversation": "Aus UnKenny-Gespräch entfernen",
@@ -14,8 +8,6 @@
   "unkenny.chatMessage.multipleActors": "Mehrere Akteure mit Alias \"{alias}\" gefunden: {names}",
   "unkenny.chatMessage.noResponse": "Es wurde keine Antwort generiert.",
   "unkenny.chatMessage.noPreamble": "Für Akteur {name} wurde keine Präambel hinterlegt.",
-  "unkenny.info.title": "Einen Moment bitte",
-  "unkenny.info.message": "Dies kann eine Weile dauern, während der FoundryVTT nicht reagiert.",
   "unkenny.llm.noValue": "Kein Wert für {parameterName} gefunden. Verwende Standardwert {value}.",
   "unkenny.llm.noDefaultValue": "Kein Standardwert für {parameterName} gefunden.",
   "unkenny.llm.noUrl": "Keine Basis-URL festgelegt. Diese ist für benutzerdefinierte Modelle erforderlich.",
@@ -48,10 +40,12 @@
   "unkenny.shared.unkenninessForNull": "UnKenniness für null Akteur überprüft.",
   "unkenny.sheet.title": "Bearbeite UnKenniness-Parameter",
   "unkenny.sheet.alias": "Alias",
+  "unkenny.sheet.aliasHint": "Spieler sprechen den Akteur im Chat mit @Alias an. Nur Buchstaben, Ziffern und Unterstriche. Leer lassen, um UnKenny für diesen Akteur abzuschalten.",
+  "unkenny.sheet.invalidAlias": "Das Alias \"{alias}\" darf nur Buchstaben, Ziffern und Unterstriche enthalten.",
+  "unkenny.sheet.aliasTaken": "Das Alias \"{alias}\" wird bereits von {name} verwendet.",
   "unkenny.sheet.preamble": "Präambel",
   "unkenny.sheet.overwrite": "Globale Parameter überschreiben",
   "unkenny.sheet.save": "Speichern",
-  "unkenny.sheet.settingAliasFailed": "Akteur nicht gefunden, das Alias Setzen ist fehlgeschlagen.",
   "unkenny.chatMessage.noActiveGm": "{name} kann nicht antworten: UnKenny-Antworten werden von einem SL erzeugt, und kein SL ist online.",
   "unkenny.chatMessage.replyFailed": "Die Antwort konnte nicht gepostet werden: {error}",
   "unkenny.replyMode.default": "Dasselbe Publikum wie die Anfrage",
@@ -62,5 +56,7 @@
   "unkenny.replyMode.invalid": "Der Antwortmodus \"{mode}\" ist unbekannt. Die Antwort geht an dasselbe Publikum wie die Anfrage.",
   "unkenny.replyMode.talkingActorsInactive": "Der Antwortmodus ist \"talk\", der das Modul {module} benötigt, aber es ist nicht aktiv. Antworten gehen stattdessen an dasselbe Publikum wie die Anfrage.",
   "unkenny.settings.replyMode": "Antwortmodus",
-  "unkenny.settings.replyModeDescription": "Wer die Antworten der UnKenny-Akteure sieht. \"Dasselbe Publikum wie die Anfrage\" beantwortet eine öffentliche Nachricht öffentlich und ein Flüstern an dieselben Personen. \"Mit Talking Actors sprechen\" benötigt das Modul Talking Actors (acd-talking-actors) und erscheint nur, solange es aktiv ist."
+  "unkenny.settings.replyModeDescription": "Wer die Antworten der UnKenny-Akteure sieht. \"Dasselbe Publikum wie die Anfrage\" beantwortet eine öffentliche Nachricht öffentlich und ein Flüstern an dieselben Personen. \"Mit Talking Actors sprechen\" benötigt das Modul Talking Actors (acd-talking-actors) und erscheint nur, solange es aktiv ist.",
+  "unkenny.settings.clearConversationsLabel": "Gespräche löschen",
+  "unkenny.settings.clearConversationsDescription": "Entfernt alle Chatnachrichten aus ihren UnKenny-Gesprächen, sodass die Akteure sie vergessen. Es wird keine Nachricht gelöscht."
 }

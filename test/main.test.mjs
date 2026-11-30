@@ -81,7 +81,32 @@ describe("setupHooks", () => {
     assert.equal(Hooks.events.createChatMessage.length, 1);
   });
 
-  it("adds an UnKenny button to actor sheet headers that opens the UnKenny sheet", async () => {
+  it("adds a GM-only UnKenny control to ApplicationV2 actor sheets that opens the UnKenny sheet", async () => {
+    Hooks.callAll("init");
+    Hooks.callAll("i18nInit");
+    const actor = createActor("Kenny");
+    const controls = [{ label: "SHEETS.ConfigureSheet" }];
+
+    Hooks.callAll(
+      "getHeaderControlsActorSheetV2",
+      { document: actor },
+      controls,
+    );
+
+    assert.equal(controls.length, 2);
+    const [, control] = controls;
+    assert.equal(control.label, "unkenny.sheet.title");
+    assert.equal(control.icon, "fa-solid fa-microchip");
+    assert.equal(control.visible(), true);
+    await control.onClick();
+    assert.ok(env.renders[0].app instanceof UnKennySheet);
+    assert.equal(env.renders[0].app.document, actor);
+
+    createUser("Alice", { current: true });
+    assert.equal(control.visible(), false);
+  });
+
+  it("still adds the button to AppV1 actor sheets, for GMs only", async () => {
     Hooks.callAll("init");
     Hooks.callAll("i18nInit");
     const actor = createActor("Kenny");
@@ -91,28 +116,42 @@ describe("setupHooks", () => {
 
     assert.equal(buttons.length, 2);
     assert.equal(buttons[0].label, "Edit UnKenniness Parameters");
-    buttons[0].onclick();
-    await waitFor(() => env.renders.length > 0);
-    assert.ok(env.renders[0].app instanceof UnKennySheet);
-    assert.equal(env.renders[0].app.object, actor);
+    await buttons[0].onclick();
+    assert.equal(env.renders[0].app.document, actor);
+
+    createUser("Alice", { current: true });
+    const playerButtons = [];
+    Hooks.callAll(
+      "getActorSheetHeaderButtons",
+      { object: actor },
+      playerButtons,
+    );
+    assert.deepEqual(playerButtons, []);
   });
 
-  it("adds a button to the chat log that clears all conversations after confirmation", async () => {
+  it("registers a GM-only settings menu that clears all conversations after confirmation", async () => {
+    Hooks.callAll("init");
+    Hooks.callAll("i18nInit");
     const actor = createActor("Kenny");
     const message = addMessage({
       flags: { unkenny: { [CONVERSATION_FLAG]: actor.id } },
     });
-    const html = $('<div><div class="control-buttons"></div></div>');
+    const menu = game.settings.menus.get("unkenny.clearConversations");
+    assert.equal(menu.restricted, true);
 
-    Hooks.callAll("renderChatLog", {}, html, {});
-    html.find(".clear-unkenniness").trigger("click");
-    await waitFor(() => env.dialogs.length > 0);
-    env.dialogs[0].data.buttons.yes.callback();
-    await waitFor(() => !message.getFlag("unkenny", CONVERSATION_FLAG));
+    env.dialogAnswer = false;
+    await new menu.type().render(true);
+    assert.equal(message.getFlag("unkenny", CONVERSATION_FLAG), actor.id);
 
-    const log = mock.method(console, "log", () => {});
-    env.dialogs[0].data.buttons.no.callback();
-    assert.deepEqual(log.mock.calls[0].arguments, ["Cancelled"]);
+    env.dialogAnswer = true;
+    await new menu.type().render(true);
+    assert.equal(message.getFlag("unkenny", CONVERSATION_FLAG), undefined);
+    assert.equal(env.dialogs.length, 2);
+    assert.equal(
+      env.dialogs[0].window.title,
+      "unkenny.chatLog.clearConversations",
+    );
+    assert.equal(env.batches.length, 1);
   });
 
   it("adds a context menu entry that removes a message from its conversation", async () => {
@@ -123,14 +162,22 @@ describe("setupHooks", () => {
     const ordinary = addMessage();
     const options = [];
 
-    Hooks.callAll("getChatLogEntryContext", {}, options);
+    Hooks.callAll("getChatMessageContextOptions", {}, options);
 
     const [entry] = options;
-    const li = (message) => $(`<li data-message-id="${message.id}"></li>`);
-    assert.ok(entry.condition(li(inConversation)));
-    assert.ok(!entry.condition(li(ordinary)));
-    entry.callback(li(inConversation));
-    await waitFor(() => !inConversation.getFlag("unkenny", CONVERSATION_FLAG));
+    const li = (message) => {
+      const element = document.createElement("li");
+      element.dataset.messageId = message.id;
+      return element;
+    };
+    assert.equal(entry.label, "unkenny.chatLog.removeFromConversation");
+    assert.equal(entry.visible(li(inConversation)), true);
+    assert.equal(entry.visible(li(ordinary)), false);
+    await entry.onClick(new window.Event("click"), li(inConversation));
+    assert.equal(
+      inConversation.getFlag("unkenny", CONVERSATION_FLAG),
+      undefined,
+    );
   });
 });
 

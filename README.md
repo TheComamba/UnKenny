@@ -45,13 +45,13 @@ The other parameters are set to reasonable defaults.
 
 ### Actor Configuration
 
-Open the sheet of the actor that you want to make UnKenny and click on "Modify UnKenniness".
+As a GM, open the sheet of the actor that you want to make UnKenny, open the menu in its header (the "⋮" button) and choose "Edit UnKenniness Parameters". On systems whose actor sheets still use the older application framework, the entry is a button in the header itself.
 
 ![Actor Sheet](/img/actor_sheet.png)
 
 Provide the following two inputs:
 
-- **Alias**: An UnKenny alias to refer to the actor in chat messages. Only alphanumeric characters and underscores are allowed here.
+- **Alias**: An UnKenny alias to refer to the actor in chat messages. Only alphanumeric characters and underscores are allowed here, and no two actors can share an alias (regardless of case). Clearing the alias switches UnKenny off for the actor.
 - **Preamble**: This is a short description of what the character needs to know about themselves.
 
 You may also overwrite some global settings for this actor only, for example the model. How the character talks is best shaped by describing it in the preamble.
@@ -74,7 +74,7 @@ The **reply mode** (a world setting that each actor can override) decides who se
 
 ![Dialogue](/img/chat_dialogue.png)
 
-Any messages previously posted at or by the actor are included in the chat conversation and marked accordingly. They can individually be removed from the conversation via the context menu. Alternatively you can clear all messages from all conversations via the crossed out speech bubble button right above the input field.
+Any messages previously posted at or by the actor are included in the chat conversation and marked accordingly. They can individually be removed from the conversation via the context menu. Alternatively a GM can clear all messages from all conversations with **Clear UnKenny conversations** in the module settings. Neither deletes any message.
 
 Note that the context size of a large language model is limited. At some point UnKenny might warn you that it starts truncating messages. To avoid that, simply clean up the chat log. Alternatively you can switch to a model with a larger context size. For OpenAi, these are usually the ones ending on 'turbo'.
 

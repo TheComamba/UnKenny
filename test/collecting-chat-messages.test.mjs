@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   addMessage,
   createActor,
+  env,
   notifications,
   reset,
 } from "./helpers/foundry.mjs";
@@ -221,12 +222,22 @@ describe("removing messages from a conversation", () => {
     assert.equal(message.getFlag("unkenny", CONVERSATION_FLAG), undefined);
   });
 
-  it("removes the conversationWith flag from all messages", async () => {
+  it("removes the conversationWith flag from all messages in one batched update", async () => {
     const actor = createActor("Kenny");
-    const messages = [messageWith(actor), messageWith(actor)];
-    removeAllMessagesFromUnKennyConversation(messages);
-    await new Promise((resolve) => setImmediate(resolve));
+    const messages = [messageWith(actor), addMessage(), messageWith(actor)];
+    await removeAllMessagesFromUnKennyConversation(messages);
     for (const message of messages)
       assert.equal(message.getFlag("unkenny", CONVERSATION_FLAG), undefined);
+    assert.equal(env.batches.length, 1);
+    assert.deepEqual(
+      env.batches[0].updates.map((u) => u._id),
+      [messages[0].id, messages[2].id],
+    );
+    assert.equal(env.updates.length, 0);
+  });
+
+  it("sends nothing when no message is in a conversation", async () => {
+    await removeAllMessagesFromUnKennyConversation([addMessage()]);
+    assert.equal(env.batches.length, 0);
   });
 });

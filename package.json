@@ -44,7 +44,6 @@
     "eslint": "^10.16.0",
     "globals": "^17.14.0",
     "handlebars": "4.7.10",
-    "jquery": "3.8.0",
     "jsdom": "^31.0.1",
     "prettier": "3.10.1"
   }

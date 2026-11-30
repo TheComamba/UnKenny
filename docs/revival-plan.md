@@ -477,7 +477,38 @@ ChatMessage.getSpeaker({actor})})`; v14's `processMessage` accepts `speaker`, so
    - Each reply mode produces the correct `whisper` value.
    - An unknown alias or an ambiguous alias gives the existing errors.
 
-## Phase 5: UI on ApplicationV2 (one session)
+## Phase 5: UI on ApplicationV2 (done)
+
+Outcome: 180 offline tests; coverage 99.7 % of lines, 97.3 % of branches, 100 % of functions. No AppV1 class,
+jQuery or DOM injection is left in `src/`, and `jquery` is gone from the dev dependencies and the Dependabot
+ignore list. Deviations and discoveries:
+
+- **Plain `form-group` markup instead of `{{formGroup}}`.** That helper takes a `DataField`, and flags have none;
+  building throwaway fields only to render them is more code than the markup. The selects use
+  `{{selectOptions … blank=""}}` (the empty entry still means "use the world setting").
+- **Validation throws.** A v14 form handler that throws keeps the window open and shows the message as an error
+  (`application.mjs#_onSubmitForm`), so an invalid or taken alias (case-insensitive, like the chat lookup) is
+  reported before anything is written. **An empty alias is allowed** and switches UnKenny off for the actor;
+  2.x saved it and then reported "Actor not found". `unkenny.sheet.settingAliasFailed` is replaced by
+  `invalidAlias` and `aliasTaken`.
+- **The `minNewTokens` field stays on the sheet** until Phase 6 removes the setting, the flag and the field
+  together.
+- **Hook names checked in the v14 source:** header controls fire `getHeaderControls{Class}` for every class in
+  the chain, so `getHeaderControlsActorSheetV2` covers every system's V2 actor sheet; the context menu fires
+  exactly `getChatMessageContextOptions` (`parentClassHooks: false`). Labels are passed as i18n keys: both
+  the header controls and the context menu localize them. The V1 header button is now GM-only as well.
+- **The settings menu** is `ClearConversationsMenu` (`src/apps/clear-conversations.js`), an ApplicationV2 whose
+  `render` only shows `DialogV2.confirm`, because `registerMenu` needs an application class.
+- `UnKennySheet.open(actor)` reuses an open sheet of the same actor.
+- The marker is built with `textContent`; 2.x interpolated user and actor names into HTML.
+- `"styles"` is in `module.json` already (Phase 7 item 2).
+- `foundry_scripts`' shared ESLint config now declares the v14 globals `_del`, `_replace` and `_loc`.
+- The test helper's ApplicationV2 now merges `DEFAULT_OPTIONS` along the class chain, registers instances,
+  runs the real submit workflow (`FormDataExtended`, handler errors as notifications, `closeOnSubmit`), and
+  enforces one root element per Handlebars part, as v14 does. It has `{{selectOptions}}` and
+  `Document.updateDocuments`; the AppV1 fakes and jQuery are gone.
+
+Plan as written:
 
 1. `UnKennySheet` → `HandlebarsApplicationMixin(DocumentSheetV2)`:
    - `DEFAULT_OPTIONS = {tag: "form", form: {handler, closeOnSubmit: true}, window: {resizable: true}}`.
