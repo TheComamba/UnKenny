@@ -21,7 +21,7 @@ UnKenny is a module for [Foundry Virtual Tabletop](https://foundryvtt.com/). It 
 
 **Be mindful which modules you enable.**
 
-If you are storing your OpenAI API key in UnKenny, you are entrusting it to us, and by extension, to FoundryVTT. The modularity of Foundry is one of its big selling points, but it is also an invitation to arbitrary code execution. Any module you install could, in principle, inject some code that steals your API key. Foundry takes some countermeasures like scoping of modules, but ultimately it is very hard to defend against attacks from within your application.
+UnKenny keeps each API key only in the browser of the GM who entered it (a Foundry client setting, stored in that browser's local storage). The key never reaches the Foundry server or the players' clients. Still, if you store an API key in UnKenny, you are entrusting it to us, and by extension, to FoundryVTT. The modularity of Foundry is one of its big selling points, but it is also an invitation to arbitrary code execution. Any module you install could, in principle, inject some code that steals your API key. Foundry takes some countermeasures like scoping of modules, but ultimately it is very hard to defend against attacks from within your application.
 
 For that reason, monitor your API key usage every now and then. If ever you find a module that has stolen your key, please
 
@@ -33,13 +33,15 @@ For that reason, monitor your API key usage every now and then. If ever you find
 
 ### Global Configuration
 
-After enabling the module for a world, configure it in the global settings. Selecting a [Large Language Model](https://en.wikipedia.org/wiki/Large_language_model) is required. If you want to use one of OpenAI's models, you will also need to [set up and pay for an API key](https://blog.streamlit.io/beginners-guide-to-openai-api/). You can use Google's Gemini for free, but still need to [set up](https://ai.google.dev/gemini-api/docs/api-key) an API key. Note that different models may have different capabilties and also different usage costs.
+After enabling the module for a world, configure it in the global settings. Selecting a [Large Language Model](https://en.wikipedia.org/wiki/Large_language_model) is required: a provider (OpenAI, Anthropic, Google Gemini or Mistral) and a tier. Each provider needs its own API key, which a GM enters with the **API keys** button in UnKenny's module settings. The keys are stored only in that GM's browser, so enter them on every device a GM plays from. Note that different models may have different capabilities and also different usage costs.
 
 UnKenny allows you to contact any other endpoint that implements the OpenAI API. For these, you have to provide a suitable Base URL.
 
-> Every reply is generated in the **browser of a GM** who is logged in, not on the Foundry server. This URL can therefore be `localhost` only if the model runs on that GM's computer. Otherwise the endpoint has to be reachable from the GM's browser, with an appropriate API key in the settings.
+> Every reply is generated in the **browser of a GM** who is logged in, not on the Foundry server. This URL can therefore be `localhost` only if the model runs on that GM's computer. Otherwise the endpoint has to be reachable from the GM's browser, with an appropriate API key (the "custom endpoint" key under **API keys**, if it needs one).
 
 The other parameters are set to reasonable defaults.
+
+When a GM first loads a world saved by UnKenny 2.x, UnKenny updates it once: the old model IDs become a provider and tier, the prefix becomes the reply mode, removed settings and flags are deleted, and the old world API key (which every player could read) moves into that GM's browser. A chat message whispered to the GMs lists what changed.
 
 ![UnKenny Game Settings](/img/game_settings.png)
 

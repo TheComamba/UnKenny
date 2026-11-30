@@ -108,7 +108,7 @@ describe("triggerResponse", () => {
     registerGameParameters();
     await game.settings.set("unkenny", "model", "openai:low");
     await game.settings.set("unkenny", "baseUrl", llm.baseUrl);
-    await game.settings.set("unkenny", "apiKey", "test-key");
+    await game.settings.set("unkenny", "openaiApiKey", "test-key");
   });
 
   it("reports an error when the actor of the conversation was deleted", async () => {
@@ -199,7 +199,7 @@ describe("onCreateChatMessage", () => {
     registerGameParameters();
     await game.settings.set("unkenny", "model", "openai:low");
     await game.settings.set("unkenny", "baseUrl", llm.baseUrl);
-    await game.settings.set("unkenny", "apiKey", "test-key");
+    await game.settings.set("unkenny", "openaiApiKey", "test-key");
     actor = createActor("John Doe", { alias: "jd", preamble: "Hi." });
   });
 

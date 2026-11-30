@@ -1,21 +1,53 @@
+import { ApiKeysMenu } from "../apps/api-keys.js";
 import { ClearConversationsMenu } from "../apps/clear-conversations.js";
+import { API_KEY_SETTINGS } from "./api-keys.js";
 import { getModelToTextMap } from "./models.js";
 import { DEFAULT_REPLY_MODE, getReplyModeChoices } from "./reply-mode.js";
+
+/** Hidden world setting: the data layout of the world, raised by migration.js. */
+const SCHEMA_VERSION_SETTING = "schemaVersion";
 
 function llmParametersAndDefaults() {
   return {
     model: null,
     baseUrl: "",
     customModel: "",
-    apiKey: "",
-    minNewTokens: 1,
     maxNewTokens: 250,
     replyMode: DEFAULT_REPLY_MODE,
   };
 }
 
+/** The API keys: client settings, see api-keys.js. */
+function registerApiKeys() {
+  // Not shown in the settings window, where every user would see them, but in the GM-only menu below.
+  for (const key of Object.values(API_KEY_SETTINGS)) {
+    game.settings.register("unkenny", key, {
+      scope: "client",
+      config: false,
+      type: String,
+      default: "",
+    });
+  }
+
+  game.settings.registerMenu("unkenny", "apiKeys", {
+    name: game.i18n.localize("unkenny.apiKeys.title"),
+    label: game.i18n.localize("unkenny.apiKeys.label"),
+    hint: game.i18n.localize("unkenny.apiKeys.hint"),
+    icon: "fa-solid fa-key",
+    type: ApiKeysMenu,
+    restricted: true,
+  });
+}
+
 function registerGameParameters() {
   const params = llmParametersAndDefaults();
+
+  game.settings.register("unkenny", SCHEMA_VERSION_SETTING, {
+    scope: "world",
+    config: false,
+    type: Number,
+    default: 0,
+  });
 
   game.settings.register("unkenny", "customModel", {
     name: game.i18n.localize("unkenny.settings.customModel"),
@@ -45,28 +77,7 @@ function registerGameParameters() {
     default: params.baseUrl,
   });
 
-  game.settings.register("unkenny", "apiKey", {
-    name: game.i18n.localize("unkenny.settings.apiKey"),
-    hint: game.i18n.localize("unkenny.settings.apiKeyDescription"),
-    scope: "world",
-    config: true,
-    type: String,
-    default: params.apiKey,
-  });
-
-  game.settings.register("unkenny", "minNewTokens", {
-    name: game.i18n.localize("unkenny.settings.minNewTokens"),
-    hint: game.i18n.localize("unkenny.settings.minNewTokensDescription"),
-    scope: "world",
-    config: true,
-    type: Number,
-    range: {
-      min: 1,
-      max: 100,
-      step: 1,
-    },
-    default: params.minNewTokens,
-  });
+  registerApiKeys();
 
   game.settings.register("unkenny", "maxNewTokens", {
     name: game.i18n.localize("unkenny.settings.maxNewTokens"),
@@ -102,4 +113,8 @@ function registerGameParameters() {
   });
 }
 
-export { llmParametersAndDefaults, registerGameParameters };
+export {
+  SCHEMA_VERSION_SETTING,
+  llmParametersAndDefaults,
+  registerGameParameters,
+};

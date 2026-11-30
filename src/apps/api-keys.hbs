@@ -1,0 +1,18 @@
+<section class="unkenny-api-keys-fields">
+  <p class="hint">{{localize "unkenny.apiKeys.explanation"}}</p>
+  {{#each keys}}
+    <div class="form-group">
+      <label for="{{@root.rootId}}-{{name}}">{{label}}</label>
+      <div class="form-fields">
+        <input
+          id="{{@root.rootId}}-{{name}}"
+          name="{{name}}"
+          type="password"
+          value="{{value}}"
+          autocomplete="off"
+          spellcheck="false"
+        />
+      </div>
+    </div>
+  {{/each}}
+</section>

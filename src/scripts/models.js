@@ -139,6 +139,13 @@ function getModelCapabilities(choice, customModel) {
   return modelEntry(provider, tier);
 }
 
+/** The name of a curated provider ("openai" → "OpenAI"), or undefined. */
+function getProviderName(provider) {
+  return Object.hasOwn(PROVIDERS, provider)
+    ? PROVIDERS[provider].name
+    : undefined;
+}
+
 /** The choices for the model setting and the sheet: choice → shown text. */
 function getModelToTextMap() {
   const map = {};
@@ -156,4 +163,5 @@ export {
   getCuratedModels,
   getModelCapabilities,
   getModelToTextMap,
+  getProviderName,
 };

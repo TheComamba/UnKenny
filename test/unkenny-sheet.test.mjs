@@ -44,11 +44,11 @@ describe("UnKennySheet", () => {
       "preamble",
       "model",
       "customModel",
-      "minNewTokens",
       "maxNewTokens",
       "replyMode",
     ])
       assert.ok(field(sheet, name), name);
+    assert.equal(field(sheet, "minNewTokens"), null);
     assert.ok(sheet.element.querySelector('button[type="submit"]'));
     assert.equal(sheet.title, "Edit UnKenniness Parameters: Kenny");
   });
@@ -101,7 +101,6 @@ describe("UnKennySheet", () => {
           preamble: "test <b>preamble</b>",
           model: "anthropic:high",
           customModel: "my-model",
-          minNewTokens: 1,
           maxNewTokens: 10,
           replyMode: "gm",
         },
@@ -114,7 +113,6 @@ describe("UnKennySheet", () => {
     assert.equal(field(sheet, "preamble").value, "test <b>preamble</b>");
     assert.equal(field(sheet, "model").value, "anthropic:high");
     assert.equal(field(sheet, "customModel").value, "my-model");
-    assert.equal(field(sheet, "minNewTokens").value, "1");
     assert.equal(field(sheet, "maxNewTokens").value, "10");
     assert.equal(field(sheet, "replyMode").value, "gm");
   });
@@ -156,7 +154,6 @@ describe("UnKennySheet", () => {
           alias: "kenny",
           preamble: "test preamble",
           model: "openai:low",
-          minNewTokens: 1,
           maxNewTokens: 10,
           replyMode: "gm",
         },
@@ -165,7 +162,6 @@ describe("UnKennySheet", () => {
     const sheet = await openSheet();
     fill(sheet, {
       model: "",
-      minNewTokens: "",
       maxNewTokens: "",
       replyMode: "",
     });
@@ -173,13 +169,7 @@ describe("UnKennySheet", () => {
     await submitForm(sheet);
 
     const { unkenny } = env.updates.at(-1).changes.flags;
-    for (const key of [
-      "model",
-      "customModel",
-      "minNewTokens",
-      "maxNewTokens",
-      "replyMode",
-    ])
+    for (const key of ["model", "customModel", "maxNewTokens", "replyMode"])
       assert.equal(unkenny[key], _del, key);
     assert.deepEqual(actor.flags.unkenny, {
       alias: "kenny",
