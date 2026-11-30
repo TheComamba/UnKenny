@@ -7,6 +7,7 @@ import { registerGameParameters } from "./settings.js";
 import { adjustHtml } from "./chat-message-rendering.js";
 import { onPreCreateChatMessage } from "./chat-message-request.js";
 import { onCreateChatMessage } from "./chat-message-response.js";
+import { onReady } from "./migration.js";
 
 // CONFIG.debug.hooks = true;
 
@@ -16,6 +17,8 @@ const REMOVE_FROM_CONVERSATION_ICON = "fa-solid fa-comment-slash";
 function setupHooks() {
   // Not on init: Foundry loads the translations after init, and the model choices are localized text.
   Hooks.once("i18nInit", registerGameParameters);
+  // Worlds saved by UnKenny 2.x: once, on the active GM's client.
+  Hooks.once("ready", onReady);
 
   // Document hooks instead of a ChatMessage subclass: other modules may replace the class as well.
   Hooks.on("preCreateChatMessage", onPreCreateChatMessage);

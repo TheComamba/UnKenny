@@ -10,7 +10,6 @@ const SHEET_FLAGS = [
   "preamble",
   "model",
   "customModel",
-  "minNewTokens",
   "maxNewTokens",
   "replyMode",
 ];

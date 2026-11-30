@@ -18,10 +18,10 @@ beforeEach(() => {
 async function setWorldSettings() {
   const values = {
     model: "openai:low",
-    apiKey: "apiKey1",
+    openaiApiKey: "openaiKey",
+    anthropicApiKey: "anthropicKey",
     baseUrl: "baseUrl1",
     customModel: "customModel1",
-    minNewTokens: 10,
     maxNewTokens: 20,
     replyMode: "gm",
   };
@@ -38,6 +38,7 @@ describe("getGenerationParameters", () => {
       ...llmParametersAndDefaults(),
       actorName: "actor1",
       model: "openai:low",
+      apiKey: "",
     });
   });
 
@@ -48,10 +49,9 @@ describe("getGenerationParameters", () => {
     assert.deepEqual(await getGenerationParameters(actor), {
       actorName: "actor1",
       model: "openai:low",
-      apiKey: "apiKey1",
+      apiKey: "openaiKey",
       baseUrl: "baseUrl1",
       customModel: "customModel1",
-      minNewTokens: 10,
       maxNewTokens: 20,
       replyMode: "gm",
     });
@@ -61,23 +61,40 @@ describe("getGenerationParameters", () => {
     await setWorldSettings();
     const actor = createActor("actor1", {
       preamble: "preamble",
-      model: "model2",
+      model: "anthropic:medium",
       baseUrl: "baseUrl2",
-      minNewTokens: 11,
       maxNewTokens: 21,
       replyMode: "someOtherMode",
     });
 
     assert.deepEqual(await getGenerationParameters(actor), {
       actorName: "actor1",
-      model: "model2",
-      apiKey: "apiKey1",
+      model: "anthropic:medium",
+      apiKey: "anthropicKey",
       baseUrl: "baseUrl2",
       customModel: "customModel1",
-      minNewTokens: 11,
       maxNewTokens: 21,
       replyMode: "someOtherMode",
     });
+  });
+
+  it("takes the key of the chosen provider, and the custom key for a custom model", async () => {
+    await setWorldSettings();
+    await game.settings.set("unkenny", "customApiKey", "customKey");
+    const keyFor = async (flags) =>
+      (await getGenerationParameters(createActor("a", flags))).apiKey;
+
+    assert.equal(await keyFor({}), "openaiKey");
+    assert.equal(await keyFor({ model: "anthropic:high" }), "anthropicKey");
+    assert.equal(await keyFor({ model: "mistral:low" }), "");
+    assert.equal(await keyFor({ model: "custom" }), "customKey");
+    assert.equal(await keyFor({ model: "gpt-4o" }), "");
+  });
+
+  it("never takes an API key from the actor or the world", async () => {
+    await setWorldSettings();
+    const actor = createActor("actor1", { apiKey: "flagKey" });
+    assert.equal((await getGenerationParameters(actor)).apiKey, "openaiKey");
   });
 
   it("returns null and reports an error when no model is set", async () => {

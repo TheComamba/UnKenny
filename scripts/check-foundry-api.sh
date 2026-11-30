@@ -52,6 +52,17 @@ check "DialogV2.confirm" applications/api/dialog.mjs 'static async confirm\('
 echo "Data and settings"
 check "_del (ForcedDeletion) global" client.mjs '_del: new foundry\.data\.operators\.ForcedDeletion'
 check "ClientSettings#registerMenu" helpers/client-settings.mjs 'registerMenu\(namespace, key, data\)'
+check "Client settings (the API keys) live in localStorage" helpers/client-settings.mjs 'CONST\.SETTING_SCOPES\.CLIENT, window\.localStorage'
+check "WorldSettings#getSetting (the migration reads unregistered 2.x settings)" documents/collections/world-settings.mjs 'getSetting\(key, user=null\)'
+check "Setting values of unregistered keys stay raw" documents/setting.mjs 'Undefined type stays as a string'
+
+# The reason the API keys are client settings: the server sends every stored world and user setting, of every
+# user, to every client. That happens in the minified server code, which is checked as a whole.
+if grep -qF 'db.Setting.dump().then(e=>c.settings=e)' "$1/resources/app/dist/packages/world.mjs" 2>/dev/null; then
+    echo "ok       Server sends every user's settings to every client (API keys must stay client settings)"
+else
+    echo "CHANGED  World data no longer sends the unfiltered Setting collection; recheck whether user-scoped API keys would now be safe"
+fi
 
 if [ "$missing" -gt 0 ]; then
     echo "$missing check(s) failed."

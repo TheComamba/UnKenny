@@ -533,7 +533,50 @@ Plan as written:
    `window-v2.test.mjs`), fill in the form, submit, and assert one `update` with the
    expected flags, including cleared fields becoming `_del`.
 
-## Phase 6: settings, secrets and migration (one session)
+## Phase 6: settings, secrets and migration (done)
+
+Outcome: 209 offline tests; coverage 99.8 % of lines, 96.7 % of branches, 100 % of functions. Deviations and
+discoveries:
+
+- **Spike result (from the v14 source, not yet in a live world): only the client scope keeps a key from
+  players.** The server builds the world data with an unfiltered `db.Setting.dump()`
+  (`dist/packages/world.mjs`), and `WorldSettings#getSetting(key, user)` only filters on the client, so every
+  client receives every user's user-scoped settings as well. The keys are therefore `scope: "client"`
+  (`window.localStorage`, never sent to the server). `scripts/check-foundry-api.sh` now checks this, and flags
+  it if a later Foundry version starts filtering. Confirm it once in the Phase 7 smoke test: as a player,
+  `game.settings.storage.get("world").filter((s) => s.user)` lists other users' settings, and no
+  `unkenny.*ApiKey` appears in it.
+- **The keys sit behind a GM-only menu.** Client settings with `config: true` are shown to every user, and
+  `game.user` does not exist yet at `i18nInit`, so the five key settings are `config: false` and edited in the
+  restricted "API keys" menu (`src/apps/api-keys.js`, password fields). `src/scripts/api-keys.js` maps the
+  providers to their settings; `getGenerationParameters` adds the chosen provider's key, never one from the
+  world or an actor flag. The provider builders still read `parameters.apiKey`.
+- **No `requiresReload` on `customModel`.** Since Phase 3, the model choices no longer contain the custom
+  model's name (just "Custom model"), so finding J is gone without a reload.
+- **Migration** (`src/scripts/migration.js`) runs on `ready` on the active GM's client, and only for a user with
+  `SETTINGS_MODIFY`. It reads the unregistered 2.x settings from the stored `Setting` documents (their values
+  stay raw) and deletes them. Every step leaves 3.x data alone, so a second run is a no-op even without the
+  schema version. Details beyond the plan:
+  - Values that are already 3.x choices are kept; an unknown ID is deleted (world) or `_del` (actor), and
+    the summary names it.
+  - The key goes to the provider of the old world model; any uncurated ID counts as the custom endpoint, as
+    in 2.x's `getModelType`. Without a world model, the provider all actor models share is used. If the
+    provider is still unknown, the key is removed and the summary asks for it again. A key already in this
+    browser is kept.
+  - The prefix becomes the reply mode only where none is stored yet. An actor `apiKey` flag (2.x read
+    one) is removed as well.
+  - All actors change in one `Actor.updateDocuments` batch. Only world actors are migrated: the deltas of
+    unlinked tokens keep 2.x flags, and a stale model there gives the "unknown model" error until fixed on
+    the sheet.
+  - The schema version is raised only after success; a failure is a notification, and the migration runs
+    again on the next load.
+  - The summary is a chat message whispered to the GMs, with the speaker alias "UnKenny"; it never contains
+    the key.
+- The test helper's settings now follow v14 storage: client values in a fake `localStorage`, world and user
+  values as `Setting` documents (including unregistered keys, through `storeSetting`), no `choices` check in
+  `set` (v14 validates only DataField types), and `User#can`.
+
+Plan as written:
 
 1. Settings:
    - Remove `apiKey` and add `openaiApiKey`, `anthropicApiKey`, `geminiApiKey` and
@@ -587,7 +630,8 @@ Plan as written:
    - Foundry v14 only.
    - Models are chosen by provider and tier; the stored 2.x model IDs are migrated
      automatically.
-   - API keys are now per provider (and per GM device, if the client scope is chosen).
+   - API keys are now per provider and per GM device (stored in the browser, entered in the GM-only
+     "API keys" menu); the world key is moved by the migration.
    - A GM must be online for NPCs to answer.
    - `minNewTokens`, temperature and repetition penalty are removed; the prefix becomes the
      reply mode. Models always use their lowest reasoning effort.

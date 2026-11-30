@@ -21,9 +21,12 @@ import {
 import { startLlmServer } from "./helpers/llm-server.mjs";
 import { setupHooks } from "../src/scripts/main.js";
 import {
+  SCHEMA_VERSION_SETTING,
   llmParametersAndDefaults,
   registerGameParameters,
 } from "../src/scripts/settings.js";
+import { API_KEY_SETTINGS } from "../src/scripts/api-keys.js";
+import { ApiKeysMenu } from "../src/apps/api-keys.js";
 import {
   CONVERSATION_FLAG,
   REQUESTER_FLAG,
@@ -60,7 +63,7 @@ describe("setupHooks", () => {
       assert.equal(game.settings.get("unkenny", key), value, key);
   });
 
-  it("registers no other UnKenny settings", () => {
+  it("registers no other UnKenny settings, besides the API keys and the schema version", () => {
     Hooks.callAll("init");
     Hooks.callAll("i18nInit");
     const keys = [...game.settings.settings.values()]
@@ -68,8 +71,25 @@ describe("setupHooks", () => {
       .map((setting) => setting.key);
     assert.deepEqual(
       keys.sort(),
-      Object.keys(llmParametersAndDefaults()).sort(),
+      [
+        ...Object.keys(llmParametersAndDefaults()),
+        ...Object.values(API_KEY_SETTINGS),
+        SCHEMA_VERSION_SETTING,
+      ].sort(),
     );
+  });
+
+  it("keeps the API keys in this browser only, out of the settings window and away from players", () => {
+    Hooks.callAll("init");
+    Hooks.callAll("i18nInit");
+    for (const key of Object.values(API_KEY_SETTINGS)) {
+      const setting = game.settings.settings.get(`unkenny.${key}`);
+      assert.equal(setting.scope, "client", key);
+      assert.equal(setting.config, false, key);
+    }
+    const menu = game.settings.menus.get("unkenny.apiKeys");
+    assert.equal(menu.restricted, true);
+    assert.equal(menu.type, ApiKeysMenu);
   });
 
   it("uses document hooks and leaves the chat message class alone", () => {
@@ -192,7 +212,7 @@ describe("posting a message to an UnKenny actor", () => {
     Hooks.callAll("setup");
     await game.settings.set("unkenny", "model", "openai:low");
     await game.settings.set("unkenny", "baseUrl", llm.baseUrl);
-    await game.settings.set("unkenny", "apiKey", "test-key");
+    await game.settings.set("unkenny", "openaiApiKey", "test-key");
     gm = game.user;
     robert = createActor("Robert", {
       alias: "bob",

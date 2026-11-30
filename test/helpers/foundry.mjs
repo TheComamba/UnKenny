@@ -311,6 +311,12 @@ class User extends Document {
   get isGM() {
     return this.role >= CONST.USER_ROLES.ASSISTANT;
   }
+  /** common/documents/user.mjs, with the default roles of common/constants.mjs USER_PERMISSIONS. */
+  can(action) {
+    const roles = { SETTINGS_MODIFY: CONST.USER_ROLES.ASSISTANT };
+    if (!(action in roles)) throw new Error(`Unknown permission ${action}`);
+    return this.role >= roles[action];
+  }
 }
 
 class Actor extends Document {
@@ -483,11 +489,55 @@ class FakeHooks {
 /*  Settings                                    */
 /* -------------------------------------------- */
 
-/** client/helpers/client-settings.mjs: unregistered keys throw, `choices` must be {string: string}. */
+/** client/documents/setting.mjs: a stored world or user setting. The value of an unregistered key stays raw. */
+class Setting {
+  constructor({ key, value, user = null }) {
+    this.id = randomID();
+    this.key = key;
+    this.value = deepClone(value);
+    this.user = user;
+  }
+
+  async delete() {
+    game.settings.storage.get("world").delete(this.id);
+    return this;
+  }
+}
+
+/** client/documents/collections/world-settings.mjs: every stored world and user setting, of every user. */
+class WorldSettings extends Collection {
+  getSetting(key, user = null) {
+    return this.find((s) => s.key === key && s.user === user);
+  }
+}
+
+/** The browser's localStorage, which holds client settings as JSON strings. */
+class ClientStorage {
+  #items = new Map();
+  getItem(key) {
+    return this.#items.has(key) ? this.#items.get(key) : null;
+  }
+  setItem(key, value) {
+    this.#items.set(key, String(value));
+  }
+  removeItem(key) {
+    this.#items.delete(key);
+  }
+}
+
+/**
+ * client/helpers/client-settings.mjs: unregistered keys throw, `choices` must be {string: string}. Client
+ * settings live in `storage.get("client")`; world and user settings are `Setting` documents in
+ * `storage.get("world")`, which also keeps values of keys that are no longer registered. Like v14, `set` does
+ * not check `choices` (only a DataField type is validated).
+ */
 class ClientSettings {
   settings = new Map();
   menus = new Map();
-  #values = new Map();
+  storage = new Map([
+    ["client", new ClientStorage()],
+    ["world", new WorldSettings()],
+  ]);
 
   register(namespace, key, data) {
     const id = `${namespace}.${key}`;
@@ -499,7 +549,10 @@ class ClientSettings {
       if (!valid)
         throw new Error(`Setting "${id}" choices must be an object of strings`);
     }
-    this.settings.set(id, { ...data, namespace, key, id });
+    const scope = ["world", "user"].includes(data.scope)
+      ? data.scope
+      : "client";
+    this.settings.set(id, { ...data, scope, namespace, key, id });
   }
 
   registerMenu(namespace, key, data) {
@@ -515,21 +568,40 @@ class ClientSettings {
 
   get(namespace, key) {
     const config = this.#config(namespace, key);
-    const value = this.#values.has(config.id)
-      ? this.#values.get(config.id)
-      : config.default;
-    return deepClone(value);
+    if (config.scope === "client") {
+      const json = this.storage.get("client").getItem(config.id);
+      return json === null ? deepClone(config.default) : JSON.parse(json);
+    }
+    const user = config.scope === "user" ? game.user.id : null;
+    const doc = this.storage.get("world").getSetting(config.id, user);
+    return deepClone(doc ? doc.value : config.default);
   }
 
   async set(namespace, key, value) {
     const config = this.#config(namespace, key);
-    if (config.choices && value != null && !(value in config.choices))
-      throw new Error(
-        `"${value}" is not a valid choice for setting "${config.id}"`,
-      );
-    this.#values.set(config.id, deepClone(value));
+    if (value === undefined) value = config.default;
+    if (config.scope === "client") {
+      this.storage.get("client").setItem(config.id, JSON.stringify(value));
+    } else {
+      const user = config.scope === "user" ? game.user.id : null;
+      storeSetting(config.id, value, { user });
+    }
     config.onChange?.(value);
     return value;
+  }
+}
+
+/**
+ * Store a world (or, with `user`, a user) setting directly, as if an earlier version had saved it. The key
+ * need not be registered: `storeSetting("unkenny.apiKey", "sk-...")` sets up a 2.x world.
+ */
+export function storeSetting(id, value, { user = null } = {}) {
+  const world = game.settings.storage.get("world");
+  const doc = world.getSetting(id, user);
+  if (doc) doc.value = deepClone(value);
+  else {
+    const created = new Setting({ key: id, value, user });
+    world.set(created.id, created);
   }
 }
 

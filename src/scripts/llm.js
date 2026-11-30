@@ -1,3 +1,4 @@
+import { getApiKey } from "./api-keys.js";
 import { CUSTOM_CHOICE, getModelCapabilities } from "./models.js";
 import {
   buildAnthropicMessagesRequest,
@@ -57,6 +58,8 @@ async function getGenerationParameters(actor) {
     }
     params[key] = param;
   }
+  // From this browser, never from the world or the actor (see api-keys.js).
+  params.apiKey = getApiKey(params.model, params.customModel);
   return params;
 }
 

@@ -242,7 +242,10 @@ describe("missing API key", () => {
       assert.equal(await ask({ model, apiKey: "" }), undefined);
       assert.equal(llm.requests.length, 0);
       assert.equal(notifications("error").length, 1);
-      assert.match(notifications("error")[0], /^No API key set for /);
+      assert.match(
+        notifications("error")[0],
+        /^No API key for .* in this browser\./,
+      );
     });
   }
 });
