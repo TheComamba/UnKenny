@@ -101,7 +101,7 @@ describe("setupHooks", () => {
     assert.equal(Hooks.events.createChatMessage.length, 1);
   });
 
-  it("adds a GM-only UnKenny control to ApplicationV2 actor sheets that opens the UnKenny sheet", async () => {
+  it("adds an UnKenny control for the actor's owners to ApplicationV2 actor sheets that opens the UnKenny sheet", async () => {
     Hooks.callAll("init");
     Hooks.callAll("i18nInit");
     const actor = createActor("Kenny");
@@ -122,11 +122,15 @@ describe("setupHooks", () => {
     assert.ok(env.renders[0].app instanceof UnKennySheet);
     assert.equal(env.renders[0].app.document, actor);
 
-    createUser("Alice", { current: true });
+    const alice = createUser("Alice", { current: true });
     assert.equal(control.visible(), false);
+    actor.updateSource({ ownership: { [alice.id]: 2 } });
+    assert.equal(control.visible(), false);
+    actor.updateSource({ ownership: { [alice.id]: 3 } });
+    assert.equal(control.visible(), true);
   });
 
-  it("still adds the button to AppV1 actor sheets, for GMs only", async () => {
+  it("still adds the button to AppV1 actor sheets, for the actor's owners", async () => {
     Hooks.callAll("init");
     Hooks.callAll("i18nInit");
     const actor = createActor("Kenny");
@@ -147,6 +151,15 @@ describe("setupHooks", () => {
       playerButtons,
     );
     assert.deepEqual(playerButtons, []);
+
+    actor.updateSource({ ownership: { default: 3 } });
+    const ownerButtons = [];
+    Hooks.callAll(
+      "getActorSheetHeaderButtons",
+      { object: actor },
+      ownerButtons,
+    );
+    assert.equal(ownerButtons.length, 1);
   });
 
   it("registers a GM-only settings menu that clears all conversations after confirmation", async () => {

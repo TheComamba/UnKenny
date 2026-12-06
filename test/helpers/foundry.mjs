@@ -322,7 +322,13 @@ class User extends Document {
 class Actor extends Document {
   static documentName = "Actor";
   static defaultSource() {
-    return { _id: null, name: "", type: "npc", flags: {} };
+    return { _id: null, name: "", type: "npc", ownership: {}, flags: {} };
+  }
+  /** common/abstract/document.mjs getUserLevel and testUserPermission, without embedded documents. */
+  get isOwner() {
+    if (game.user.isGM) return true;
+    const level = this.ownership[game.user.id] ?? this.ownership.default ?? 0;
+    return level >= CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER;
   }
 }
 
@@ -883,9 +889,9 @@ class DocumentSheetV2 extends ApplicationV2 {
     return `${this.document.documentName}: ${this.document.name}`;
   }
 
-  /** The fake has no permissions; GMs own everything. */
+  /** Without compendium locks: the owners of the document may edit it. */
   get isEditable() {
-    return game.user.isGM;
+    return game.user.isGM || !!this.document.isOwner;
   }
 
   async _prepareContext(options) {
@@ -954,6 +960,7 @@ class DialogV2 extends ApplicationV2 {
 
 const CONST = Object.freeze({
   USER_ROLES: { NONE: 0, PLAYER: 1, TRUSTED: 2, ASSISTANT: 3, GAMEMASTER: 4 },
+  DOCUMENT_OWNERSHIP_LEVELS: { NONE: 0, LIMITED: 1, OBSERVER: 2, OWNER: 3 },
   CHAT_MESSAGE_STYLES: { OTHER: 0, OOC: 1, IC: 2, EMOTE: 3 },
 });
 

@@ -30,19 +30,20 @@ function setupHooks() {
       icon: UNKENNY_ICON,
       label: "unkenny.sheet.title",
       action: "unkenny",
-      visible: () => game.user.isGM,
+      visible: () => app.document.isOwner,
       onClick: () => UnKennySheet.open(app.document),
     });
   });
 
   // Systems whose actor sheets are still AppV1. The hook disappears with AppV1 in v16.
   Hooks.on("getActorSheetHeaderButtons", (sheet, buttons) => {
-    if (!game.user.isGM) return;
+    const actor = sheet.document ?? sheet.object;
+    if (!actor.isOwner) return;
     buttons.unshift({
       label: game.i18n.localize("unkenny.sheet.title"),
       class: "modify-UnKenniness",
       icon: UNKENNY_ICON,
-      onclick: () => UnKennySheet.open(sheet.document ?? sheet.object),
+      onclick: () => UnKennySheet.open(actor),
     });
   });
 

@@ -237,4 +237,16 @@ describe("UnKennySheet", () => {
 
     assert.equal(env.updates.length, 0);
   });
+
+  it("saves for a player who owns the actor", async () => {
+    const alice = createUser("Alice", { current: true });
+    actor.updateSource({ ownership: { [alice.id]: 3 } });
+    const sheet = await openSheet();
+    fill(sheet, { alias: "kenny" });
+
+    await submitForm(sheet);
+
+    assert.equal(env.updates.length, 1);
+    assert.equal(actor.flags.unkenny.alias, "kenny");
+  });
 });

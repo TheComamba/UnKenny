@@ -48,7 +48,7 @@ When a GM first loads a world saved by UnKenny 2.x, UnKenny updates it once: the
 
 ### Actor Configuration
 
-As a GM, open the sheet of the actor that you want to make UnKenny, open the menu in its header (the "⋮" button) and choose "Edit UnKenniness Parameters". On systems whose actor sheets still use the older application framework, the entry is a button in the header itself.
+As a GM, or as a player who owns the actor, open the sheet of the actor that you want to make UnKenny, open the menu in its header (the "⋮" button) and choose "Edit UnKenniness Parameters". On systems whose actor sheets still use the older application framework, the entry is a button in the header itself.
 
 ![Actor Sheet](img/actor_sheet.png)
 

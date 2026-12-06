@@ -17,7 +17,7 @@ const SHEET_FLAGS = [
 /** The alias is written as "@alias" in chat, and only `\w` characters are recognized there. */
 const ALIAS_PATTERN = /^\w+$/;
 
-/** Edits an actor's UnKenny flags. Opened from the actor sheet's header controls, GM only. */
+/** Edits an actor's UnKenny flags. Opened from the actor sheet's header controls, by anyone who owns the actor. */
 class UnKennySheet extends HandlebarsApplicationMixin(DocumentSheetV2) {
   static DEFAULT_OPTIONS = {
     classes: ["unkenny-sheet", "standard-form"],
