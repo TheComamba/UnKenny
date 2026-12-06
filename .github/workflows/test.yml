@@ -27,4 +27,7 @@ jobs:
       - name: Check formatting
         run: ./foundry_scripts/format.sh --check
 
+      - name: Lint
+        run: ./foundry_scripts/lint.sh
+
       - run: npm test

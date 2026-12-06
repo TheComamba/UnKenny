@@ -11,10 +11,11 @@
       "name": "KingphilAusti"
     }
   ],
-  "version": "2.1.0",
+  "version": "3.0.0",
   "compatibility": {
-    "minimum": "11",
-    "verified": "12"
+    "minimum": "14",
+    "verified": "14",
+    "maximum": "14"
   },
   "esmodules": ["scripts/main.js"],
   "styles": ["styles/unkenny.css"],
@@ -31,8 +32,8 @@
     }
   ],
   "url": "https://github.com/TheComamba/UnKenny",
-  "manifest": "https://raw.githubusercontent.com/TheComamba/UnKenny/v2.1.0/src/module.json",
-  "download": "https://github.com/TheComamba/UnKenny/archive/refs/tags/v2.1.0.zip",
+  "manifest": "https://raw.githubusercontent.com/TheComamba/UnKenny/v3.0.0/src/module.json",
+  "download": "https://github.com/TheComamba/UnKenny/archive/refs/tags/v3.0.0.zip",
   "bugs": "https://github.com/TheComamba/UnKenny/issues",
-  "readme": "https://github.com/TheComamba/UnKenny/blob/v2.1.0/README.md"
+  "readme": "https://github.com/TheComamba/UnKenny/blob/v3.0.0/README.md"
 }
