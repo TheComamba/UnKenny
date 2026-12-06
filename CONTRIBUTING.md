@@ -39,12 +39,43 @@ If you’re unfamiliar with the project’s test layout, take a quick look insid
 
 ## Updating the Curated Models
 
-The curated models and the parameters each one accepts live in one table, `src/scripts/models.js`. Two scripts help keep it current (both read the API keys from `.env`):
+The curated models and the parameters each one accepts live in one table, `src/scripts/models.js`. Settings and actor flags store a provider and a tier (for example `anthropic:low`), never a model ID, so replacing a retired model is an edit of this table: no migration and no breaking change. The weekly live workflow fails as soon as a curated model ID disappears.
 
-- `scripts/list-models.sh [word ...]` lists the model IDs OpenAI, Google Gemini and Anthropic offer today. It is free. `--details` adds Anthropic's capability data (effort levels, thinking modes).
-- `scripts/probe-models.sh <openai|google> <model> ...` finds out which reasoning-effort values (UnKenny always sends the lowest) and which token parameter an OpenAI-compatible model accepts. It sends about eight tiny generations per model, which costs a fraction of a cent.
+Two scripts help keep the table current (both read the API keys from `.env`):
+
+- `scripts/list-models.sh [word ...]` lists the model IDs OpenAI, Google Gemini, Mistral and Anthropic offer today. It is free. `--details` adds Anthropic's capability data (effort levels, thinking modes).
+- `scripts/probe-models.sh [<provider> <model> ...]` finds out which reasoning-effort values (UnKenny always sends the lowest) and, for the OpenAI-compatible providers, which token parameter a model accepts. Without arguments it probes every curated model. It sends about eight tiny generations per model, which costs a fraction of a cent.
 
 After editing the table, run `LIVE_GENERATION=true npm run test:live`, which sends one tiny request per curated model through the real request code.
+
+## Routine Maintenance
+
+```bash
+./foundry_scripts/update.sh # Node and Foundry pins from the local install, npm update with cooldown, lists majors
+npm test                    # offline, deterministic, about 1 s
+npm run test:live           # optional: the curated models still exist and answer
+```
+
+Dependabot opens grouped PRs (with a cooldown) for npm and GitHub Actions. It ignores `handlebars`, because `update.sh` pins it to the version Foundry ships.
+
+When Foundry moves to a new generation:
+
+1. Point `FOUNDRY_LOCAL_INSTALLATION_PATH` in `.env` at the new installation and run `foundry_scripts/update.sh`. It moves `.nvmrc` and the Handlebars pin.
+2. Adjust `engines` and `devEngines` in `package.json` to the new Node range.
+3. Run `scripts/check-foundry-api.sh <new installation>`. It also checks that the server still sends every setting to every client, the reason the API keys are client settings (see `src/scripts/api-keys.js`).
+4. Raise `compatibility.maximum` (and `verified`) in `src/module.json`. It is pinned to the tested generation on purpose.
+
+## Design Decisions
+
+These were taken for 3.0.0 and are worth knowing before changing the architecture:
+
+- **The active GM's client generates every reply** (`createChatMessage` hook, `game.users.activeGM`). This keeps the API keys away from players and makes each reply happen exactly once. A GM must be online.
+- **No class replacement, no string protocol.** UnKenny uses document hooks (`preCreateChatMessage`, `createChatMessage`) and creates replies with `ChatMessage.create` and flags, instead of replacing `CONFIG.ChatMessage.documentClass`, which other modules fight over.
+- **No LLM SDK.** Providers are called with plain `fetch`. Gemini and Mistral share the OpenAI chat-completions adapter; Anthropic has its own (`src/scripts/providers/`).
+- **No sampling parameters.** Current reasoning models reject `temperature` and `frequency_penalty`, or accept them only at certain efforts. UnKenny sends neither and always the model's lowest reasoning effort, because thinking tokens would otherwise use up a reply's token budget.
+- **ApplicationV2 only.** The V1 header-button hook (`getActorSheetHeaderButtons`) is kept only for systems that still use V1 actor sheets; Foundry removes it in v16.
+- **The `talk` reply mode belongs to the Talking Actors module**, not to Foundry core. Without that module, `/talk` makes Foundry throw "not a valid chat command", so UnKenny falls back to the default mode.
+- **Flag updates are batched** into one `update` per document, with `_del` (not the deprecated `-=` key syntax) for removed values.
 
 ## Community & Collaboration
 
