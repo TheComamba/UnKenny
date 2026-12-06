@@ -42,7 +42,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "eslint": "^10.16.0",
-    "globals": "^17.14.0",
+    "globals": "^17.15.0",
     "handlebars": "4.7.10",
     "jsdom": "^31.0.1",
     "prettier": "3.10.1"
